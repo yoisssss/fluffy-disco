@@ -405,6 +405,7 @@ def main(page: ft.Page):
                 current_name = current_email.split("@")[0]
                 await save_session(data['refreshToken'], current_email, current_uid, current_name)
                 await asyncio.to_thread(put_req, f"{DB_URL}/users/{current_uid}.json", {"display_name": current_name, "email": current_email})
+                await load_admin_uid()
                 _vok, _verr = await send_verify_email()
                 show_verify_screen(_verr if not _vok else None)
             except Exception as ex: show_error(str(ex))
@@ -414,8 +415,22 @@ def main(page: ft.Page):
                         loading_ring.visible = False; btn_login.disabled = False; btn_register.disabled = False; email_input.disabled = False; pass_input.disabled = False; page.update()
                 except RuntimeError: pass
 
-        btn_login.on_click = lambda e: (loading_ring.update(), page.run_task(do_login, e))
-        btn_register.on_click = lambda e: (loading_ring.update(), page.run_task(do_register, e))
+        def _login_click(e):
+            error_banner.visible = False
+            loading_ring.visible = True
+            btn_login.disabled = True; btn_register.disabled = True
+            email_input.disabled = True; pass_input.disabled = True
+            page.update(); page.run_task(do_login, e)
+
+        def _register_click(e):
+            error_banner.visible = False
+            loading_ring.visible = True
+            btn_login.disabled = True; btn_register.disabled = True
+            email_input.disabled = True; pass_input.disabled = True
+            page.update(); page.run_task(do_register, e)
+
+        btn_login.on_click = _login_click
+        btn_register.on_click = _register_click
 
         page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Вход в Aiva", size=28, weight=ft.FontWeight.BOLD), ft.Container(height=20), email_input, pass_input, error_banner, ft.Container(height=10), ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10), ft.Container(height=20), loading_ring], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()

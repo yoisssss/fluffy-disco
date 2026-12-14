@@ -86,6 +86,7 @@ def main(page: ft.Page):
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
     is_maintenance = False
     verified_uids = set()
+    admin_uid = ""
 
     SESSION_KEY = "flet_messenger_session"
 
@@ -201,7 +202,14 @@ def main(page: ft.Page):
 
         async def verify_check(e):
             try:
-                if await get_email_verified():
+                _ev = await get_email_verified()
+            except Exception as ex:
+                notice_text.value = str(ex); page.update(); return
+            if _ev or await is_admin_approved() or (admin_uid and current_uid == admin_uid):
+                build_main_layout()
+                return
+            try:
+                if False:
                     build_main_layout()
                     return
                 notice_text.value = "Почта ещё не подтверждена. Проверьте письмо (и папки «Спам»/«Рассылки»), подтвердите и попробуйте ещё раз."
@@ -261,6 +269,27 @@ def main(page: ft.Page):
         except Exception: pass
         verified_uids.clear(); verified_uids.update(_new)
 
+    async def load_admin_uid():
+        nonlocal admin_uid
+        try:
+            _au = await (await get_req(f"{DB_URL}/settings/admin_uid.json")).json()
+            admin_uid = str(_au or "")
+        except Exception:
+            admin_uid = ""
+
+    async def is_admin_approved():
+        try:
+            raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
+        except Exception:
+            return False
+        _uids = set()
+        try:
+            if isinstance(raw, str): _uids = {u.strip() for u in raw.split(",") if u.strip()}
+            elif isinstance(raw, dict): _uids = {str(u) for u in raw.keys()}
+            elif isinstance(raw, list): _uids = {str(u) for u in raw}
+        except Exception: pass
+        return current_uid in _uids
+
     def show_login(error_msg=None):
         nonlocal is_maintenance
         is_maintenance = False
@@ -293,7 +322,9 @@ def main(page: ft.Page):
                 current_name = u_data["display_name"] if u_data and "display_name" in u_data else current_email.split("@")[0]
                 
                 await save_session(data['refreshToken'], current_email, current_uid, current_name)
-                if not await get_email_verified():
+                await load_admin_uid()
+                await load_verified()
+                if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
                     show_verify_screen()
                     return
                 build_main_layout()
@@ -327,8 +358,22 @@ def main(page: ft.Page):
                         loading_ring.visible = False; btn_login.disabled = False; btn_register.disabled = False; email_input.disabled = False; pass_input.disabled = False; page.update()
                 except RuntimeError: pass
 
-        btn_login.on_click = lambda e: (loading_ring.update(), page.run_task(do_login, e))
-        btn_register.on_click = lambda e: (loading_ring.update(), page.run_task(do_register, e))
+        def _login_click(e):
+            error_banner.visible = False
+            loading_ring.visible = True
+            btn_login.disabled = True; btn_register.disabled = True
+            email_input.disabled = True; pass_input.disabled = True
+            page.update(); page.run_task(do_login, e)
+
+        def _register_click(e):
+            error_banner.visible = False
+            loading_ring.visible = True
+            btn_login.disabled = True; btn_register.disabled = True
+            email_input.disabled = True; pass_input.disabled = True
+            page.update(); page.run_task(do_register, e)
+
+        btn_login.on_click = _login_click
+        btn_register.on_click = _register_click
 
         page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Вход в Aiva", size=28, weight=ft.FontWeight.BOLD), ft.Container(height=20), email_input, ft.Container(height=10), pass_input, ft.Container(height=10), error_banner, ft.Container(height=10), ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10), ft.Container(height=20), loading_ring], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
@@ -635,7 +680,9 @@ def main(page: ft.Page):
                     user_info = {"idToken": _tok["id_token"], "refreshToken": _tok.get("refresh_token", session["token"])}
                     current_email, current_uid, current_name = session["email"], session["uid"], session["name"]
                     await save_session(_tok.get("refresh_token", session["token"]), current_email, current_uid, current_name)
-                    if not await get_email_verified():
+                    await load_admin_uid()
+                    await load_verified()
+                    if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
                         show_verify_screen(); return
                     build_main_layout(); return
             except Exception:
