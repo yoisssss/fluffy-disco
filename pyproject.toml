@@ -1,6 +1,6 @@
 [project]
 name = "messenger"
-version = "beta-0.0.b"
+version = "beta-0.0.c"
 dependencies = [
     "flet",
     "pyrebase4",

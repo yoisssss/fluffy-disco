@@ -422,9 +422,18 @@ def main(page: ft.Page):
                 try: time_str = datetime.datetime.fromisoformat(data.get('timestamp', '')).strftime("%H:%M")
                 except: time_str = ""
                 bg, txt_color, border = ("#FFA500", "black", None) if is_own else ("#1C2541", "white", ft.Border.all(1, "#FFA500")) if page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8", "white", None) if is_own else ("white", "black", ft.Border.all(1, "#9F7AEA"))
-                nick_row = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
-                if data.get('uid') in verified_uids: nick_row.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
-                return ft.Row([ft.Container(content=ft.Column([ft.Row(nick_row, spacing=3), ft.Text(data.get('text', ''), size=16, color=txt_color), ft.Text(time_str, size=10, color=txt_color, opacity=0.8)], spacing=2), bgcolor=bg, border=border, border_radius=15, padding=10)], wrap=True, alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START, run_alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START)
+                nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
+                if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
+                nick_wrap = ft.Wrap(nick_controls, spacing=3, run_spacing=0)
+                bubble = ft.Container(
+                    content=ft.Column([
+                        nick_wrap,
+                        ft.Text(data.get('text', ''), size=16, color=txt_color),
+                        ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
+                    ], spacing=2, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
+                    bgcolor=bg, border=border, border_radius=15, padding=10,
+                )
+                return ft.Row([bubble], alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START)
 
             async def load_chats_sidebar():
                 sidebar.controls.clear()
