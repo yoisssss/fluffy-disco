@@ -437,6 +437,8 @@ def main(page: ft.Page):
                 _gtc = "#FFFFFF" if _is_g else _fg
                 sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
                 sidebar.controls.append(ft.Divider(height=1))
+                if admin_uid and current_uid == admin_uid:
+                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.VERIFIED, color=_fg), title=ft.Text("Заявки на проверку", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
 
                 try:
                     dms_data = await (await get_req(f"{DB_URL}/dms.json")).json()
@@ -527,6 +529,48 @@ def main(page: ft.Page):
             async def logout(e):
                 nonlocal active_chat_id
                 active_chat_id = None; await clear_session(); show_login()
+
+            async def open_requests(e):
+                try:
+                    data = await (await get_req(f"{DB_URL}/verify_requests.json")).json() or {}
+                except Exception:
+                    data = {}
+                pending = []
+                if isinstance(data, dict):
+                    for rid, info in data.items():
+                        if isinstance(info, dict) and (info.get("status") or "pending") == "pending":
+                            pending.append((str(rid), str(info.get("email") or ""), str(info.get("uid") or rid), str(info.get("requested_at") or "")))
+                rows = []
+                if not pending:
+                    rows.append(ft.Text("Новых заявок нет.", size=14))
+                for rid, em, u, ts in pending:
+                    async def _approve(e2, r=rid, u2=u, em2=em, ts2=ts):
+                        try:
+                            raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
+                            if isinstance(raw, str): parts = [p.strip() for p in raw.split(",") if p.strip()]
+                            elif isinstance(raw, dict): parts = [str(p) for p in raw.keys()]
+                            elif isinstance(raw, list): parts = [str(p) for p in raw]
+                            else: parts = []
+                            if u2 not in parts: parts.append(u2)
+                            await put_req(f"{DB_URL}/settings/verified.json", ",".join(parts))
+                            await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
+                            req_dialog.open = False; page.update()
+                        except Exception:
+                            pass
+                    async def _reject(e2, r=rid, u2=u, em2=em, ts2=ts):
+                        try:
+                            await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "rejected", "requested_at": ts2})
+                            req_dialog.open = False; page.update()
+                        except Exception:
+                            pass
+                    rows.append(ft.Container(content=ft.Column([ft.Text(em, size=14, weight=ft.FontWeight.BOLD), ft.Text(f"uid: {u}", size=12, color="#8B9BB4")], spacing=2), border=ft.Border.all(1, "#3A4A6B" if page.theme_mode == ft.ThemeMode.DARK else "#E2E8F0"), border_radius=8, padding=8))
+                    rows.append(ft.Row([ft.Button("Подтвердить", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Отклонить", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
+                def close_req(e2):
+                    req_dialog.open = False; page.update()
+                req_dialog = ft.AlertDialog(title=ft.Text("Заявки на проверку"), content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True), width=340), actions=[ft.TextButton("Закрыть", on_click=close_req)])
+                page.overlay.append(req_dialog)
+                req_dialog.open = True
+                page.update()
 
             def open_search_dialog(e):
                 search_input = ft.TextField(label="Введите никнейм", width=250)
