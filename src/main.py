@@ -14,7 +14,7 @@ import tempfile
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "1.0.6"
+APP_VERSION = "beta-0.0.b"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # проверка почты перед регистрацией: синтаксис + временные домены + реальный ли домен (MX/A)
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
@@ -213,7 +213,8 @@ def main(page: ft.Page):
 
     def version_tuple(v):
         try:
-            return tuple(int(x) for x in str(v).strip().split("."))
+            _parts = [int(x) for x in re.findall(r"\d+", str(v))]
+            return tuple(_parts) if _parts else (0,)
         except Exception:
             return (0,)
 
