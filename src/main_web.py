@@ -424,7 +424,7 @@ def main(page: ft.Page):
                 bg, txt_color, border = ("#FFA500", "black", None) if is_own else ("#1C2541", "white", ft.Border.all(1, "#FFA500")) if page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8", "white", None) if is_own else ("white", "black", ft.Border.all(1, "#9F7AEA"))
                 nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
                 if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
-                nick_wrap = ft.Wrap(nick_controls, spacing=3, run_spacing=0)
+                nick_wrap = ft.Row(nick_controls, spacing=3, tight=True)
                 bubble = ft.Container(
                     content=ft.Column([
                         nick_wrap,
