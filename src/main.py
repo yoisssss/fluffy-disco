@@ -229,7 +229,7 @@ def main(page: ft.Page):
         def start_download(e):
             update_dialog.open = False
             page.update()
-            page.run_task(download_update)
+            page.launch_url(UPDATE_URL)
         update_dialog = ft.AlertDialog(
             title=ft.Text("Доступно обновление"),
             content=ft.Text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Установить новую версию приложения?"),
