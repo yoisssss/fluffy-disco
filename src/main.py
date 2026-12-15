@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
 
@@ -14,12 +14,12 @@ import tempfile
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.1.3"
+APP_VERSION = "beta-0.1.4"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
-# проверка почты перед регистрацией: синтаксис + временные домены + реальный ли домен (MX/A)
+# РїСЂРѕРІРµСЂРєР° РїРѕС‡С‚С‹ РїРµСЂРµРґ СЂРµРіРёСЃС‚СЂР°С†РёРµР№: СЃРёРЅС‚Р°РєСЃРёСЃ + РІСЂРµРјРµРЅРЅС‹Рµ РґРѕРјРµРЅС‹ + СЂРµР°Р»СЊРЅС‹Р№ Р»Рё РґРѕРјРµРЅ (MX/A)
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 TEMP_DOMAINS = {"mailinator.com", "10minutemail.com", "10minutemail.net", "tempmail.com", "temp-mail.org", "tempmail.ru", "guerrillamail.com", "guerrillamail.net", "sharklasers.com", "yopmail.com", "yopmail.net", "trashmail.com", "trashmail.ru", "mailnesia.com", "dispostable.com", "getnada.com", "getairmail.com", "fakeinbox.com", "spam4.me", "grr.la", "maildrop.cc", "moakt.com", "1secmail.com", "1secmail.net", "1secmail.org", "tmpmail.net", "tmpmail.org", "tempmailo.com", "emailondeck.com", "mailcatch.com", "tempr.email", "discard.email", "spamgourmet.com", "throwawaymail.com", "mohmal.com", "mytemp.email"}
-# галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
+# РіР°Р»РѕС‡РєР° РІРµСЂРёС„РёРєР°С†РёРё (PNG base64, РїСЂРѕР·СЂР°С‡РЅС‹Р№ С„РѕРЅ); РЅР°СЃС‚СЂРѕР№РєР° РІ Р‘Р”: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
 
 def main(page: ft.Page):
@@ -32,20 +32,20 @@ def main(page: ft.Page):
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
     is_maintenance = False
     verified_uids = set()
-    admin_uid = ""  # uid администратора — берётся из БД: settings/admin_uid
+    admin_uid = ""  # uid Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР° вЂ” Р±РµСЂС‘С‚СЃСЏ РёР· Р‘Р”: settings/admin_uid
 
     def post_req(url, data): return requests.post(url, json=data)
     def get_req(url): return requests.get(url)
     def put_req(url, data): return requests.put(url, json=data)
 
     async def check_email_real(email):
-        # проверка перед регистрацией: корректный ли адрес и принимает ли домен письма
+        # РїСЂРѕРІРµСЂРєР° РїРµСЂРµРґ СЂРµРіРёСЃС‚СЂР°С†РёРµР№: РєРѕСЂСЂРµРєС‚РЅС‹Р№ Р»Рё Р°РґСЂРµСЃ Рё РїСЂРёРЅРёРјР°РµС‚ Р»Рё РґРѕРјРµРЅ РїРёСЃСЊРјР°
         email = (email or "").strip().lower()
         if not EMAIL_RE.match(email):
-            raise Exception("Введите корректный email (например, name@example.com)")
+            raise Exception("Р’РІРµРґРёС‚Рµ РєРѕСЂСЂРµРєС‚РЅС‹Р№ email (РЅР°РїСЂРёРјРµСЂ, name@example.com)")
         domain = email.split("@")[1]
         if domain in TEMP_DOMAINS:
-            raise Exception("Временная почта не подходит — используйте постоянный email")
+            raise Exception("Р’СЂРµРјРµРЅРЅР°СЏ РїРѕС‡С‚Р° РЅРµ РїРѕРґС…РѕРґРёС‚ вЂ” РёСЃРїРѕР»СЊР·СѓР№С‚Рµ РїРѕСЃС‚РѕСЏРЅРЅС‹Р№ email")
         checked = False
         for host in ("dns.google", "dns.alidns.com"):
             try:
@@ -57,14 +57,14 @@ def main(page: ft.Page):
             except Exception:
                 continue
         if checked:
-            raise Exception("Такая почта не существует: домен не принимает письма. Проверьте адрес.")
+            raise Exception("РўР°РєР°СЏ РїРѕС‡С‚Р° РЅРµ СЃСѓС‰РµСЃС‚РІСѓРµС‚: РґРѕРјРµРЅ РЅРµ РїСЂРёРЅРёРјР°РµС‚ РїРёСЃСЊРјР°. РџСЂРѕРІРµСЂСЊС‚Рµ Р°РґСЂРµСЃ.")
 
     async def send_verify_email():
-        # письмо с подтверждением почты через Firebase
+        # РїРёСЃСЊРјРѕ СЃ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµРј РїРѕС‡С‚С‹ С‡РµСЂРµР· Firebase
         try:
             res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key={API_KEY}", {"requestType": "VERIFY_EMAIL", "idToken": user_info["idToken"]})
         except Exception:
-            return False, "Не удалось отправить письмо — проверьте интернет и попробуйте снова."
+            return False, "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРёСЃСЊРјРѕ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ СЃРЅРѕРІР°."
         if res.status_code != 200:
             _em = ""
             try:
@@ -72,14 +72,14 @@ def main(page: ft.Page):
             except Exception:
                 _em = ""
             if "EMAIL_NOT_FOUND" in _em:
-                return False, "Аккаунт с такой почтой не найден. Зарегистрируйтесь заново."
+                return False, "РђРєРєР°СѓРЅС‚ СЃ С‚Р°РєРѕР№ РїРѕС‡С‚РѕР№ РЅРµ РЅР°Р№РґРµРЅ. Р—Р°СЂРµРіРёСЃС‚СЂРёСЂСѓР№С‚РµСЃСЊ Р·Р°РЅРѕРІРѕ."
             if "TOO_MANY_ATTEMPTS" in _em:
-                return False, "Слишком много попыток отправки. Подождите пару минут и попробуйте снова."
-            return False, "Не удалось отправить письмо с подтверждением. Нажмите «Отправить письмо заново»."
+                return False, "РЎР»РёС€РєРѕРј РјРЅРѕРіРѕ РїРѕРїС‹С‚РѕРє РѕС‚РїСЂР°РІРєРё. РџРѕРґРѕР¶РґРёС‚Рµ РїР°СЂСѓ РјРёРЅСѓС‚ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ СЃРЅРѕРІР°."
+            return False, "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРёСЃСЊРјРѕ СЃ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµРј. РќР°Р¶РјРёС‚Рµ В«РћС‚РїСЂР°РІРёС‚СЊ РїРёСЃСЊРјРѕ Р·Р°РЅРѕРІРѕВ»."
         return True, ""
 
     async def get_email_verified():
-        # проверяет, подтвердил ли пользователь почту (accounts:lookup)
+        # РїСЂРѕРІРµСЂСЏРµС‚, РїРѕРґС‚РІРµСЂРґРёР» Р»Рё РїРѕР»СЊР·РѕРІР°С‚РµР»СЊ РїРѕС‡С‚Сѓ (accounts:lookup)
         try:
             res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={API_KEY}", {"idToken": user_info["idToken"]})
             if res.status_code == 200:
@@ -97,17 +97,17 @@ def main(page: ft.Page):
                         return bool(users2 and users2[0].get("emailVerified"))
             return False
         except Exception:
-            raise Exception("Не удалось проверить подтверждение — проверьте интернет и попробуйте снова")
+            raise Exception("РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕРІРµСЂРёС‚СЊ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ СЃРЅРѕРІР°")
 
     def show_verify_screen(notice=None):
         page.clean(); page.padding = 10
         _tc = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
         _sc = "#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280"
-        notice_text = ft.Text(notice if notice else f"Мы отправили письмо с подтверждением на {current_email}.\nОткройте его и нажмите кнопку подтверждения, затем нажмите «Я подтвердил».\n\nЕсли письма нет — проверьте папки «Спам» и «Рассылки», оно может дойти с задержкой до пары минут.", size=15, color=_sc, text_align=ft.TextAlign.CENTER)
-        btn_check = ft.Button("Я подтвердил", width=220, height=45, bgcolor=ft.Colors.BLUE_400, color="white")
-        btn_resend = ft.TextButton("Отправить письмо заново")
-        btn_exit = ft.TextButton("Выйти")
-        btn_request = ft.TextButton("Оставить заявку на проверку")
+        notice_text = ft.Text(notice if notice else f"РњС‹ РѕС‚РїСЂР°РІРёР»Рё РїРёСЃСЊРјРѕ СЃ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµРј РЅР° {current_email}.\nРћС‚РєСЂРѕР№С‚Рµ РµРіРѕ Рё РЅР°Р¶РјРёС‚Рµ РєРЅРѕРїРєСѓ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ, Р·Р°С‚РµРј РЅР°Р¶РјРёС‚Рµ В«РЇ РїРѕРґС‚РІРµСЂРґРёР»В».\n\nР•СЃР»Рё РїРёСЃСЊРјР° РЅРµС‚ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ РїР°РїРєРё В«РЎРїР°РјВ» Рё В«Р Р°СЃСЃС‹Р»РєРёВ», РѕРЅРѕ РјРѕР¶РµС‚ РґРѕР№С‚Рё СЃ Р·Р°РґРµСЂР¶РєРѕР№ РґРѕ РїР°СЂС‹ РјРёРЅСѓС‚.", size=15, color=_sc, text_align=ft.TextAlign.CENTER)
+        btn_check = ft.Button("РЇ РїРѕРґС‚РІРµСЂРґРёР»", width=220, height=45, bgcolor=ft.Colors.BLUE_400, color="white")
+        btn_resend = ft.TextButton("РћС‚РїСЂР°РІРёС‚СЊ РїРёСЃСЊРјРѕ Р·Р°РЅРѕРІРѕ")
+        btn_exit = ft.TextButton("Р’С‹Р№С‚Рё")
+        btn_request = ft.TextButton("РћСЃС‚Р°РІРёС‚СЊ Р·Р°СЏРІРєСѓ РЅР° РїСЂРѕРІРµСЂРєСѓ")
 
         async def verify_check(e):
             try:
@@ -119,12 +119,12 @@ def main(page: ft.Page):
             if _ev or await is_admin_approved() or (admin_uid and current_uid == admin_uid):
                 build_main_layout()
                 return
-            notice_text.value = "Почта ещё не подтверждена. Если письмо не приходит — нажмите «Оставить заявку на проверку», администратор подтвердит вручную."
+            notice_text.value = "РџРѕС‡С‚Р° РµС‰С‘ РЅРµ РїРѕРґС‚РІРµСЂР¶РґРµРЅР°. Р•СЃР»Рё РїРёСЃСЊРјРѕ РЅРµ РїСЂРёС…РѕРґРёС‚ вЂ” РЅР°Р¶РјРёС‚Рµ В«РћСЃС‚Р°РІРёС‚СЊ Р·Р°СЏРІРєСѓ РЅР° РїСЂРѕРІРµСЂРєСѓВ», Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂ РїРѕРґС‚РІРµСЂРґРёС‚ РІСЂСѓС‡РЅСѓСЋ."
             page.update()
 
         async def resend_verify(e):
             ok, _verr = await send_verify_email()
-            notice_text.value = "Письмо отправлено заново — проверьте почту (и папки «Спам»/«Рассылки»)." if ok else (_verr or "Не удалось отправить письмо. Попробуйте позже.")
+            notice_text.value = "РџРёСЃСЊРјРѕ РѕС‚РїСЂР°РІР»РµРЅРѕ Р·Р°РЅРѕРІРѕ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ РїРѕС‡С‚Сѓ (Рё РїР°РїРєРё В«РЎРїР°РјВ»/В«Р Р°СЃСЃС‹Р»РєРёВ»)." if ok else (_verr or "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРёСЃСЊРјРѕ. РџРѕРїСЂРѕР±СѓР№С‚Рµ РїРѕР·Р¶Рµ.")
             page.update()
 
         async def submit_verify_request(e):
@@ -138,11 +138,11 @@ def main(page: ft.Page):
                 if _admin and _admin != current_uid:
                     try:
                         _dm = f"{DB_URL}/dms/{'_'.join(sorted([current_uid, _admin]))}/messages.json"
-                        await asyncio.to_thread(post_req, _dm, {"user": current_name, "uid": current_uid, "email": current_email, "text": f"Заявка на подтверждение почты: {current_email} (uid: {current_uid})", "timestamp": datetime.datetime.now().isoformat()})
+                        await asyncio.to_thread(post_req, _dm, {"user": current_name, "uid": current_uid, "email": current_email, "text": f"Р—Р°СЏРІРєР° РЅР° РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РїРѕС‡С‚С‹: {current_email} (uid: {current_uid})", "timestamp": datetime.datetime.now().isoformat()})
                     except Exception: pass
-                notice_text.value = "Заявка отправлена администратору — почта и uid переданы. После ручного подтверждения войдите по кнопке «Я подтвердил» или перезапустите приложение."
+                notice_text.value = "Р—Р°СЏРІРєР° РѕС‚РїСЂР°РІР»РµРЅР° Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂСѓ вЂ” РїРѕС‡С‚Р° Рё uid РїРµСЂРµРґР°РЅС‹. РџРѕСЃР»Рµ СЂСѓС‡РЅРѕРіРѕ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ РІРѕР№РґРёС‚Рµ РїРѕ РєРЅРѕРїРєРµ В«РЇ РїРѕРґС‚РІРµСЂРґРёР»В» РёР»Рё РїРµСЂРµР·Р°РїСѓСЃС‚РёС‚Рµ РїСЂРёР»РѕР¶РµРЅРёРµ."
             except Exception:
-                notice_text.value = "Не удалось отправить заявку — проверьте интернет и попробуйте снова."
+                notice_text.value = "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ Р·Р°СЏРІРєСѓ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ СЃРЅРѕРІР°."
             page.update()
 
         async def verify_logout(e):
@@ -156,7 +156,7 @@ def main(page: ft.Page):
         btn_request.on_click = lambda e: page.run_task(submit_verify_request, e)
         btn_exit.on_click = lambda e: page.run_task(verify_logout, e)
 
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Подтверждение почты", size=24, weight=ft.FontWeight.BOLD, color=_tc), ft.Container(height=10), notice_text, ft.Container(height=15), btn_check, ft.Container(height=5), btn_resend, btn_request, btn_exit], horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("РџРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РїРѕС‡С‚С‹", size=24, weight=ft.FontWeight.BOLD, color=_tc), ft.Container(height=10), notice_text, ft.Container(height=15), btn_check, ft.Container(height=5), btn_resend, btn_request, btn_exit], horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
 
     session_store = None
@@ -196,7 +196,7 @@ def main(page: ft.Page):
         nonlocal active_chat_id, is_maintenance
         is_maintenance = True; active_chat_id = None
         page.clean(); page.padding = 10
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("🛠️", size=80), ft.Text("Технические работы.", size=28, weight=ft.FontWeight.BOLD), ft.Text("Скоро все починим!", size=20)], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("рџ› пёЏ", size=80), ft.Text("РўРµС…РЅРёС‡РµСЃРєРёРµ СЂР°Р±РѕС‚С‹.", size=28, weight=ft.FontWeight.BOLD), ft.Text("РЎРєРѕСЂРѕ РІСЃРµ РїРѕС‡РёРЅРёРј!", size=20)], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
 
     async def maintenance_kick():
@@ -229,11 +229,11 @@ def main(page: ft.Page):
         def start_download(e):
             update_dialog.open = False
             page.update()
-            page.launch_url(UPDATE_URL)
+            page.run_task(ft.UrlLauncher().launch_url, UPDATE_URL)
         update_dialog = ft.AlertDialog(
-            title=ft.Text("Доступно обновление"),
-            content=ft.Text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Установить новую версию приложения?"),
-            actions=[ft.Button("Установить", on_click=start_download, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Позже", on_click=later)],
+            title=ft.Text("Р”РѕСЃС‚СѓРїРЅРѕ РѕР±РЅРѕРІР»РµРЅРёРµ"),
+            content=ft.Text(f"Р’РµСЂСЃРёСЏ РІ Р±Р°Р·Рµ: {db_ver}, Сѓ РІР°СЃ: {APP_VERSION}. РЈСЃС‚Р°РЅРѕРІРёС‚СЊ РЅРѕРІСѓСЋ РІРµСЂСЃРёСЋ РїСЂРёР»РѕР¶РµРЅРёСЏ?"),
+            actions=[ft.Button("РЈСЃС‚Р°РЅРѕРІРёС‚СЊ", on_click=start_download, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("РџРѕР·Р¶Рµ", on_click=later)],
         )
         page.overlay.append(update_dialog)
         update_dialog.open = True
@@ -242,15 +242,15 @@ def main(page: ft.Page):
     async def download_update():
         dl_cancel = {"v": False}
         dl_pb = ft.ProgressBar(width=240)
-        dl_pct = ft.Text("Подготовка…", size=13)
+        dl_pct = ft.Text("РџРѕРґРіРѕС‚РѕРІРєР°вЂ¦", size=13)
         def _cancel_dl(e):
             dl_cancel["v"] = True
             dl_dialog.open = False
             page.update()
         dl_dialog = ft.AlertDialog(
-            title=ft.Text("Загрузка обновления"),
-            content=ft.Column([ft.Text("Скачивание новой версии…", size=14), dl_pb, dl_pct], tight=True),
-            actions=[ft.TextButton("Отмена", on_click=_cancel_dl)],
+            title=ft.Text("Р—Р°РіСЂСѓР·РєР° РѕР±РЅРѕРІР»РµРЅРёСЏ"),
+            content=ft.Column([ft.Text("РЎРєР°С‡РёРІР°РЅРёРµ РЅРѕРІРѕР№ РІРµСЂСЃРёРёвЂ¦", size=14), dl_pb, dl_pct], tight=True),
+            actions=[ft.TextButton("РћС‚РјРµРЅР°", on_click=_cancel_dl)],
         )
         page.overlay.append(dl_dialog)
         dl_dialog.open = True
@@ -280,7 +280,7 @@ def main(page: ft.Page):
                         written += len(chunk)
                         if total:
                             dl_pb.value = min(1.0, written / total)
-                        dl_pct.value = (f"{int(written * 100 / total)}%" if total else f"{written // 1024} КБ")
+                        dl_pct.value = (f"{int(written * 100 / total)}%" if total else f"{written // 1024} РљР‘")
                         page.update()
                 if dl_cancel["v"]:
                     return
@@ -299,15 +299,15 @@ def main(page: ft.Page):
                     done_dlg.open = False
                     page.update()
                     if not _try_open():
-                        try: page.launch_url(UPDATE_URL)
+                        try: page.run_task(ft.UrlLauncher().launch_url, UPDATE_URL)
                         except Exception: pass
                 def _close_e(e):
                     done_dlg.open = False
                     page.update()
                 done_dlg = ft.AlertDialog(
-                    title=ft.Text("Обновление загружено"),
-                    content=ft.Text(f"Файл сохранён: {_dl_path}. Нажмите «Открыть APK», чтобы установить его."),
-                    actions=[ft.Button("Открыть APK", on_click=_open_e, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Закрыть", on_click=_close_e)],
+                    title=ft.Text("РћР±РЅРѕРІР»РµРЅРёРµ Р·Р°РіСЂСѓР¶РµРЅРѕ"),
+                    content=ft.Text(f"Р¤Р°Р№Р» СЃРѕС…СЂР°РЅС‘РЅ: {_dl_path}. РќР°Р¶РјРёС‚Рµ В«РћС‚РєСЂС‹С‚СЊ APKВ», С‡С‚РѕР±С‹ СѓСЃС‚Р°РЅРѕРІРёС‚СЊ РµРіРѕ."),
+                    actions=[ft.Button("РћС‚РєСЂС‹С‚СЊ APK", on_click=_open_e, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Р—Р°РєСЂС‹С‚СЊ", on_click=_close_e)],
                 )
                 page.overlay.append(done_dlg)
                 done_dlg.open = True
@@ -315,7 +315,7 @@ def main(page: ft.Page):
                 _try_open()
             else:
                 dl_dialog.open = False
-                page.snack_bar = ft.SnackBar(ft.Text("Не удалось скачать обновление. Проверьте интернет и попробуйте позже."))
+                page.snack_bar = ft.SnackBar(ft.Text("РќРµ СѓРґР°Р»РѕСЃСЊ СЃРєР°С‡Р°С‚СЊ РѕР±РЅРѕРІР»РµРЅРёРµ. РџСЂРѕРІРµСЂСЊС‚Рµ РёРЅС‚РµСЂРЅРµС‚ Рё РїРѕРїСЂРѕР±СѓР№С‚Рµ РїРѕР·Р¶Рµ."))
                 page.snack_bar.open = True
                 page.update()
         except Exception:
@@ -359,10 +359,10 @@ def main(page: ft.Page):
         page.clean(); page.padding = 10
         
         email_input = ft.TextField(label="Email")
-        pass_input = ft.TextField(label="Пароль", password=True, can_reveal_password=True)
+        pass_input = ft.TextField(label="РџР°СЂРѕР»СЊ", password=True, can_reveal_password=True)
         loading_ring = ft.ProgressRing(visible=False, width=40, height=40)
-        btn_login = ft.Button("Войти", width=140, height=45)
-        btn_register = ft.Button("Регистрация", width=140, height=45)
+        btn_login = ft.Button("Р’РѕР№С‚Рё", width=140, height=45)
+        btn_register = ft.Button("Р РµРіРёСЃС‚СЂР°С†РёСЏ", width=140, height=45)
         error_banner = ft.Container(content=ft.Text(error_msg if error_msg else "", color=ft.Colors.WHITE, size=14), bgcolor=ft.Colors.RED_400, padding=10, border_radius=8, visible=bool(error_msg))
 
         def show_error(msg):
@@ -375,9 +375,9 @@ def main(page: ft.Page):
                 res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={API_KEY}", {"email": email_input.value, "password": pass_input.value, "returnSecureToken": True})
                 if res.status_code != 200:
                     code = res.json().get("error", {}).get("message", "")
-                    if code == "USER_DISABLED": raise Exception("Аккаунт заблокирован!")
-                    elif code in ["INVALID_PASSWORD", "EMAIL_NOT_FOUND"]: raise Exception("Неверный email или пароль")
-                    else: raise Exception(f"Ошибка: {code}")
+                    if code == "USER_DISABLED": raise Exception("РђРєРєР°СѓРЅС‚ Р·Р°Р±Р»РѕРєРёСЂРѕРІР°РЅ!")
+                    elif code in ["INVALID_PASSWORD", "EMAIL_NOT_FOUND"]: raise Exception("РќРµРІРµСЂРЅС‹Р№ email РёР»Рё РїР°СЂРѕР»СЊ")
+                    else: raise Exception(f"РћС€РёР±РєР°: {code}")
                 
                 data = res.json()
                 user_info, current_email, current_uid = data, data['email'], data['localId']
@@ -402,7 +402,7 @@ def main(page: ft.Page):
             try:
                 await check_email_real(email_input.value)
                 res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={API_KEY}", {"email": email_input.value, "password": pass_input.value, "returnSecureToken": True})
-                if res.status_code != 200: raise Exception(res.json().get("error", {}).get("message", "Ошибка регистрации"))
+                if res.status_code != 200: raise Exception(res.json().get("error", {}).get("message", "РћС€РёР±РєР° СЂРµРіРёСЃС‚СЂР°С†РёРё"))
                 data = res.json()
                 user_info, current_email, current_uid = data, data['email'], data['localId']
                 current_name = current_email.split("@")[0]
@@ -435,7 +435,7 @@ def main(page: ft.Page):
         btn_login.on_click = _login_click
         btn_register.on_click = _register_click
 
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Вход в Aiva", size=28, weight=ft.FontWeight.BOLD), ft.Container(height=20), email_input, pass_input, error_banner, ft.Container(height=10), ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10), ft.Container(height=20), loading_ring], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Р’С…РѕРґ РІ Aiva", size=28, weight=ft.FontWeight.BOLD), ft.Container(height=20), email_input, pass_input, error_banner, ft.Container(height=10), ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10), ft.Container(height=20), loading_ring], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
 
     async def check_session():
@@ -463,7 +463,7 @@ def main(page: ft.Page):
             return True
 
     async def is_admin_approved():
-        # подтверждение почты через БД: uid есть в settings/verified — письмо не требуется
+        # РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РїРѕС‡С‚С‹ С‡РµСЂРµР· Р‘Р”: uid РµСЃС‚СЊ РІ settings/verified вЂ” РїРёСЃСЊРјРѕ РЅРµ С‚СЂРµР±СѓРµС‚СЃСЏ
         try:
             raw = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/verified.json")).json()
         except Exception:
@@ -496,14 +496,14 @@ def main(page: ft.Page):
                 page.update()
 
             chat_area = ft.Container(expand=True)
-            active_chat_title = ft.Text("Общий чат", size=18, weight=ft.FontWeight.BOLD, expand=True)
+            active_chat_title = ft.Text("РћР±С‰РёР№ С‡Р°С‚", size=18, weight=ft.FontWeight.BOLD, expand=True)
             chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
-            new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
+            new_message = ft.TextField(hint_text="РЎРѕРѕР±С‰РµРЅРёРµ...", expand=True, border_radius=20)
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
 
             def create_bubble(data, users_map=None):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
-                nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
+                nick = (_u or {}).get('display_name') or data.get('user', 'Р“РѕСЃС‚СЊ')
                 is_own = (data.get('email') == current_email)
                 try: time_str = datetime.datetime.fromisoformat(data.get('timestamp', '')).strftime("%H:%M")
                 except: time_str = ""
@@ -525,15 +525,15 @@ def main(page: ft.Page):
                 sidebar.controls.clear()
                 sidebar.controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))])]), padding=15))
                 
-                def go_global(e): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, "global", "Общий чат")
+                def go_global(e): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, "global", "РћР±С‰РёР№ С‡Р°С‚")
                 _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
                 _is_g = (active_chat_id == "global")
                 _gbg = ft.Colors.BLUE_900 if (_is_g and page.theme_mode == ft.ThemeMode.DARK) else ("#5A67D8" if _is_g else None)
                 _gtc = "#FFFFFF" if _is_g else _fg
-                sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
+                sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("РћР±С‰РёР№ С‡Р°С‚", color=_gtc), bgcolor=_gbg, on_click=go_global))
                 sidebar.controls.append(ft.Divider(height=1))
                 if admin_uid and current_uid == admin_uid:
-                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.VERIFIED, color=_fg), title=ft.Text("Заявки на проверку", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
+                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.VERIFIED, color=_fg), title=ft.Text("Р—Р°СЏРІРєРё РЅР° РїСЂРѕРІРµСЂРєСѓ", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
 
                 try:
                     dms_data = (await asyncio.to_thread(get_req, f"{DB_URL}/dms.json")).json()
@@ -543,12 +543,12 @@ def main(page: ft.Page):
                             if current_uid in dm_key:
                                 other_uid = dm_key.replace(current_uid, "").replace("_", "")
                                 if other_uid:
-                                    other_name = all_users.get(other_uid, {}).get("display_name", "Неизвестный")
+                                    other_name = all_users.get(other_uid, {}).get("display_name", "РќРµРёР·РІРµСЃС‚РЅС‹Р№")
                                     def go_dm(e, u=other_uid, n=other_name): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, u, n)
                                     _dtc = "#FFFFFF" if active_chat_id == other_uid else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
                                     sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color=_dtc), title=ft.Text(other_name, color=_dtc), bgcolor=(ft.Colors.BLUE_900 if active_chat_id == other_uid and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if active_chat_id == other_uid else None)), on_click=go_dm))
                     if active_chat_id and active_chat_id != "global" and (not dms_data or not any(current_uid in k and active_chat_id in k for k in (dms_data or {}).keys())):
-                        sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color="#FFFFFF"), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
+                        sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color="#FFFFFF"), title=ft.Text(active_chat_title.value or "Р”РёР°Р»РѕРі", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
                 except: pass
                 sidebar.update()
 
@@ -573,7 +573,7 @@ def main(page: ft.Page):
                         polls_count += 1
                         if polls_count % 15 == 0: await check_update(); await load_verified()
                         if not await check_session():
-                            active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
+                            active_chat_id = None; show_login("РЎРµСЃСЃРёСЏ СѓСЃС‚Р°СЂРµР»Р°! Р’РѕР№РґРёС‚Рµ Р·Р°РЅРѕРІРѕ вЂ” РїСЂРё СЃР»РµРґСѓСЋС‰РµРј Р·Р°РїСѓСЃРєРµ РїРѕРїСЂРѕР±СѓРµРј РІРѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ РµС‘."); return
                         try: users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
                         except Exception: users_map = {}
                         data = (await asyncio.to_thread(get_req, f"{db_path}.json")).json()
@@ -584,20 +584,20 @@ def main(page: ft.Page):
                             if chat_list.page: chat_list.update()
                         else:
                             if chat_list.page and not chat_list.controls:
-                                hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
+                                hint = "РќР°С‡РЅРёС‚Рµ РїРµСЂРµРїРёСЃРєСѓ вЂ” СЌС‚Рѕ Р»РёС‡РЅС‹Р№ РґРёР°Р»РѕРі" if active_chat_id != "global" else "РЎРѕРѕР±С‰РµРЅРёР№ РїРѕРєР° РЅРµС‚ вЂ” РЅР°РїРёС€РёС‚Рµ РїРµСЂРІС‹Рј!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
                                 chat_list.update()
                     except: pass
                     await asyncio.sleep(2)
 
-            SEND_COOLDOWN = 1.125  # кулдаун между сообщениями, секунд
+            SEND_COOLDOWN = 1.125  # РєСѓР»РґР°СѓРЅ РјРµР¶РґСѓ СЃРѕРѕР±С‰РµРЅРёСЏРјРё, СЃРµРєСѓРЅРґ
             send_next_allowed = 0.0
             send_in_flight = False
 
             async def do_send(e):
                 nonlocal send_next_allowed, send_in_flight
                 now = datetime.datetime.now().timestamp()
-                if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
+                if send_in_flight or now < send_next_allowed: return  # РєРґ РјРµР¶РґСѓ СЃРѕРѕР±С‰РµРЅРёСЏРјРё вЂ” РЅРµ РѕС‚РїСЂР°РІР»СЏРµРј
                 if not new_message.value.strip(): return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
@@ -627,7 +627,7 @@ def main(page: ft.Page):
                 active_chat_id = None; await clear_session(); show_login()
 
             def open_search_dialog(e):
-                search_input = ft.TextField(label="Введите никнейм")
+                search_input = ft.TextField(label="Р’РІРµРґРёС‚Рµ РЅРёРєРЅРµР№Рј")
                 results_list = ft.Column(spacing=5, scroll=ft.ScrollMode.AUTO, visible=False)
                 
                 def close_search(e):
@@ -647,21 +647,21 @@ def main(page: ft.Page):
                         if all_users:
                             for uid, data in all_users.items():
                                 if uid != current_uid and query in data.get("display_name", "").lower():
-                                    results_list.controls.append(ft.ListTile(title=ft.Text(data.get("display_name", "Неизвестный")), on_click=lambda e, u=uid, n=data.get("display_name"): start_dm(u, n)))
-                        if not results_list.controls: results_list.controls.append(ft.Text("Ничего не найдено"))
+                                    results_list.controls.append(ft.ListTile(title=ft.Text(data.get("display_name", "РќРµРёР·РІРµСЃС‚РЅС‹Р№")), on_click=lambda e, u=uid, n=data.get("display_name"): start_dm(u, n)))
+                        if not results_list.controls: results_list.controls.append(ft.Text("РќРёС‡РµРіРѕ РЅРµ РЅР°Р№РґРµРЅРѕ"))
                         results_list.visible = True
-                    except Exception as ex: results_list.controls.append(ft.Text(f"Ошибка: {ex}")); results_list.visible = True
+                    except Exception as ex: results_list.controls.append(ft.Text(f"РћС€РёР±РєР°: {ex}")); results_list.visible = True
                     page.update()
 
-                search_dialog = ft.AlertDialog(title=ft.Text("Поиск"), content=ft.Column([search_input, ft.Row([ft.Button("Найти", on_click=lambda e: page.run_task(do_search, e)), ft.TextButton("Закрыть", on_click=close_search)]), results_list], tight=True))
+                search_dialog = ft.AlertDialog(title=ft.Text("РџРѕРёСЃРє"), content=ft.Column([search_input, ft.Row([ft.Button("РќР°Р№С‚Рё", on_click=lambda e: page.run_task(do_search, e)), ft.TextButton("Р—Р°РєСЂС‹С‚СЊ", on_click=close_search)]), results_list], tight=True))
                 
                 page.overlay.append(search_dialog)
                 search_dialog.open = True
                 page.update()
 
             def open_settings(e):
-                name_field = ft.TextField(label="Новое имя", value=current_name)
-                pass_field = ft.TextField(label="Новый пароль", password=True)
+                name_field = ft.TextField(label="РќРѕРІРѕРµ РёРјСЏ", value=current_name)
+                pass_field = ft.TextField(label="РќРѕРІС‹Р№ РїР°СЂРѕР»СЊ", password=True)
                 
                 def close_settings(e):
                     settings_dialog.open = False
@@ -672,23 +672,23 @@ def main(page: ft.Page):
                     try:
                         if name_field.value.strip():
                             await asyncio.to_thread(put_req, f"{DB_URL}/users/{current_uid}.json", {"display_name": name_field.value.strip()})
-                            current_name = name_field.value.strip(); page.snack_bar = ft.SnackBar(ft.Text("Имя обновлено")); page.snack_bar.open = True
+                            current_name = name_field.value.strip(); page.snack_bar = ft.SnackBar(ft.Text("РРјСЏ РѕР±РЅРѕРІР»РµРЅРѕ")); page.snack_bar.open = True
                         if pass_field.value.strip():
                             res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:update?key={API_KEY}", {"idToken": user_info['idToken'], "password": pass_field.value.strip()})
-                            if res.status_code == 200: page.snack_bar = ft.SnackBar(ft.Text("Пароль обновлен")); page.snack_bar.open = True
+                            if res.status_code == 200: page.snack_bar = ft.SnackBar(ft.Text("РџР°СЂРѕР»СЊ РѕР±РЅРѕРІР»РµРЅ")); page.snack_bar.open = True
                     except: pass
                     settings_dialog.open = False
                     page.update()
                     await load_chats_sidebar()
 
-                settings_dialog = ft.AlertDialog(title=ft.Text("Настройки"), content=ft.Column([name_field, pass_field], tight=True), actions=[ft.TextButton("Закрыть", on_click=close_settings), ft.Button("Сохранить", on_click=lambda e: page.run_task(save_settings, e))])
+                settings_dialog = ft.AlertDialog(title=ft.Text("РќР°СЃС‚СЂРѕР№РєРё"), content=ft.Column([name_field, pass_field], tight=True), actions=[ft.TextButton("Р—Р°РєСЂС‹С‚СЊ", on_click=close_settings), ft.Button("РЎРѕС…СЂР°РЅРёС‚СЊ", on_click=lambda e: page.run_task(save_settings, e))])
                 
                 page.overlay.append(settings_dialog)
                 settings_dialog.open = True
                 page.update()
 
             async def open_requests(e):
-                # панель администратора: список заявок на подтверждение почты
+                # РїР°РЅРµР»СЊ Р°РґРјРёРЅРёСЃС‚СЂР°С‚РѕСЂР°: СЃРїРёСЃРѕРє Р·Р°СЏРІРѕРє РЅР° РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РїРѕС‡С‚С‹
                 try:
                     sidebar_container.width = 0
                     page.update()
@@ -704,7 +704,7 @@ def main(page: ft.Page):
                             pending.append((str(rid), str(info.get("email") or ""), str(info.get("uid") or rid), str(info.get("requested_at") or "")))
                 rows = []
                 if not pending:
-                    rows.append(ft.Text("Новых заявок нет.", size=14))
+                    rows.append(ft.Text("РќРѕРІС‹С… Р·Р°СЏРІРѕРє РЅРµС‚.", size=14))
                 for rid, em, u, ts in pending:
                     async def _approve(e2, r=rid, u2=u, em2=em):
                         try:
@@ -726,10 +726,10 @@ def main(page: ft.Page):
                         except Exception:
                             pass
                     rows.append(ft.Container(content=ft.Column([ft.Text(em, size=14, weight=ft.FontWeight.BOLD), ft.Text(f"uid: {u}", size=12, color="#8B9BB4")], spacing=2), border=ft.Border.all(1, "#3A4A6B" if page.theme_mode == ft.ThemeMode.DARK else "#E2E8F0"), border_radius=8, padding=8))
-                    rows.append(ft.Row([ft.Button("Подтвердить", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Отклонить", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
+                    rows.append(ft.Row([ft.Button("РџРѕРґС‚РІРµСЂРґРёС‚СЊ", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("РћС‚РєР»РѕРЅРёС‚СЊ", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
                 def close_req(e2):
                     req_dialog.open = False; page.update()
-                req_dialog = ft.AlertDialog(title=ft.Text("Заявки на проверку"), content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True), width=340), actions=[ft.TextButton("Закрыть", on_click=close_req)])
+                req_dialog = ft.AlertDialog(title=ft.Text("Р—Р°СЏРІРєРё РЅР° РїСЂРѕРІРµСЂРєСѓ"), content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True), width=340), actions=[ft.TextButton("Р—Р°РєСЂС‹С‚СЊ", on_click=close_req)])
                 page.overlay.append(req_dialog)
                 req_dialog.open = True
                 page.update()
@@ -753,15 +753,15 @@ def main(page: ft.Page):
                 page.update()
 
             clear_dialog = ft.AlertDialog(
-                title=ft.Text("Вы точно хотите очистить переписку с этим пользователем?"),
-                actions=[ft.Button("Удалить", on_click=do_clear_history, bgcolor=ft.Colors.RED_400, color="white"), ft.TextButton("Отмена", on_click=close_clear_dialog)],
+                title=ft.Text("Р’С‹ С‚РѕС‡РЅРѕ С…РѕС‚РёС‚Рµ РѕС‡РёСЃС‚РёС‚СЊ РїРµСЂРµРїРёСЃРєСѓ СЃ СЌС‚РёРј РїРѕР»СЊР·РѕРІР°С‚РµР»РµРј?"),
+                actions=[ft.Button("РЈРґР°Р»РёС‚СЊ", on_click=do_clear_history, bgcolor=ft.Colors.RED_400, color="white"), ft.TextButton("РћС‚РјРµРЅР°", on_click=close_clear_dialog)],
             )
             page.overlay.append(clear_dialog)
 
-            clear_menu_button = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, visible=False, items=[ft.PopupMenuItem(content=ft.Text("Очистить историю"), on_click=open_clear_dialog)])
+            clear_menu_button = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, visible=False, items=[ft.PopupMenuItem(content=ft.Text("РћС‡РёСЃС‚РёС‚СЊ РёСЃС‚РѕСЂРёСЋ"), on_click=open_clear_dialog)])
 
             async def show_chat_info(e):
-                title = active_chat_title.value or "Чат"
+                title = active_chat_title.value or "Р§Р°С‚"
                 try: users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
                 except Exception: users_map = {}
                 if active_chat_id == "global":
@@ -771,14 +771,14 @@ def main(page: ft.Page):
                 _tc = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
                 _sc = "#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280"
                 def user_row(uid, u):
-                    name = ((u or {}).get("display_name") or "Неизвестный")
+                    name = ((u or {}).get("display_name") or "РќРµРёР·РІРµСЃС‚РЅС‹Р№")
                     _row = [ft.Text(name, size=16, color=_tc)]
                     if uid in verified_uids: _row.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
-                    if uid == current_uid: _row.append(ft.Text("(вы)", size=13, color=_sc))
+                    if uid == current_uid: _row.append(ft.Text("(РІС‹)", size=13, color=_sc))
                     return ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(name[0].upper() if name else "?", color="#FFFFFF", weight=ft.FontWeight.BOLD), radius=18), title=ft.Row(_row, spacing=6))
                 chat_area.content = ft.Column([
                     ft.Container(content=ft.Row([ft.IconButton(icon=ft.Icons.ARROW_BACK, on_click=close_chat_info)]), padding=10),
-                    ft.Container(content=ft.Column([ft.CircleAvatar(content=ft.Text(title[0].upper() if title else "?", size=36, weight=ft.FontWeight.BOLD, color="#FFFFFF"), radius=44), ft.Container(height=10), ft.Text(title, size=22, weight=ft.FontWeight.BOLD, color=_tc), ft.Text(f"{len(participants)} участников", size=14, color=_sc)], horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER),
+                    ft.Container(content=ft.Column([ft.CircleAvatar(content=ft.Text(title[0].upper() if title else "?", size=36, weight=ft.FontWeight.BOLD, color="#FFFFFF"), radius=44), ft.Container(height=10), ft.Text(title, size=22, weight=ft.FontWeight.BOLD, color=_tc), ft.Text(f"{len(participants)} СѓС‡Р°СЃС‚РЅРёРєРѕРІ", size=14, color=_sc)], horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER),
                     ft.Container(height=10),
                     ft.ListView(controls=[user_row(u, d) for u, d in participants], expand=True)
                 ], expand=True)
@@ -797,7 +797,7 @@ def main(page: ft.Page):
 
             page.add(ft.SafeArea(ft.Row([sidebar_container, chat_area], expand=True), expand=True))
             page.update()
-            page.run_task(switch_chat, "global", "Общий чат")
+            page.run_task(switch_chat, "global", "РћР±С‰РёР№ С‡Р°С‚")
             page.run_task(check_update)
         except Exception as ex:
             print(f"CRITICAL ERROR in build_main_layout: {ex}")
@@ -830,3 +830,5 @@ def main(page: ft.Page):
 
 if __name__ == "__main__":
     ft.run(main)
+
+
