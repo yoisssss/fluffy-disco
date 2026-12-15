@@ -10,11 +10,15 @@ import json
 import re
 import os
 import tempfile
+try:
+    from flet_apk_installer import FletApkInstaller
+except Exception:
+    FletApkInstaller = None
 
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.1.5"
+APP_VERSION = "beta-0.1.6"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # проверка почты перед регистрацией: синтаксис + временные домены + реальный ли домен (MX/A)
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
@@ -172,6 +176,14 @@ def main(page: ft.Page):
             try: page.register_service(session_store)
             except Exception: pass
 
+    apk_installer = None
+    if FletApkInstaller is not None:
+        try:
+            apk_installer = FletApkInstaller()
+            page.overlay.append(apk_installer)
+        except Exception:
+            apk_installer = None
+
     async def save_session(token, email, uid, name):
         try:
             if session_store is not None:
@@ -261,11 +273,21 @@ def main(page: ft.Page):
             resp = None
         try:
             if resp is not None and resp.status_code == 200:
-                try:
-                    _dl_dir = tempfile.gettempdir()
-                except Exception:
-                    _dl_dir = ""
-                if not _dl_dir or not os.path.isdir(_dl_dir):
+                _dl_dir = ""
+                for _cand in ("/storage/emulated/0/Download",
+                              os.path.join(os.path.expanduser("~"), "Download"),
+                              tempfile.gettempdir(), os.getcwd()):
+                    try:
+                        if _cand and os.path.isdir(_cand):
+                            _probe = os.path.join(_cand, ".aiva_write_test")
+                            with open(_probe, "wb") as _pf:
+                                _pf.write(b"t")
+                            os.remove(_probe)
+                            _dl_dir = _cand
+                            break
+                    except Exception:
+                        continue
+                if not _dl_dir:
                     _dl_dir = os.getcwd()
                 _dl_path = os.path.join(_dl_dir, "aiva_update.apk")
                 total = int(resp.headers.get("content-length") or 0)
@@ -287,20 +309,22 @@ def main(page: ft.Page):
                 dl_dialog.open = False
                 page.update()
 
-                def _try_open():
-                    for _u in (_dl_path, "file://" + _dl_path):
-                        try:
-                            page.launch_url(_u)
-                            return True
-                        except Exception:
-                            pass
-                    return False
+                def _open_installer():
+                    if apk_installer is None:
+                        return False
+                    try:
+                        apk_installer.path = _dl_path
+                        apk_installer.install()
+                        return True
+                    except Exception:
+                        return False
                 def _open_e(e):
                     done_dlg.open = False
                     page.update()
-                    if not _try_open():
-                        try: page.run_task(ft.UrlLauncher().launch_url, UPDATE_URL)
-                        except Exception: pass
+                    if not _open_installer():
+                        page.snack_bar = ft.SnackBar(ft.Text(f"Не удалось открыть установщик. Файл: {_dl_path}"))
+                        page.snack_bar.open = True
+                        page.update()
                 def _close_e(e):
                     done_dlg.open = False
                     page.update()
@@ -312,7 +336,7 @@ def main(page: ft.Page):
                 page.overlay.append(done_dlg)
                 done_dlg.open = True
                 page.update()
-                _try_open()
+                _open_installer()
             else:
                 dl_dialog.open = False
                 page.snack_bar = ft.SnackBar(ft.Text("Не удалось скачать обновление. Проверьте интернет и попробуйте позже."))

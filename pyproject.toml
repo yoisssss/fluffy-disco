@@ -1,7 +1,8 @@
 [project]
 name = "messenger"
-version = "beta-0.1.5"
+version = "beta-0.1.6"
 dependencies = [
+    "flet-apk-installer",
     "flet",
     "pyrebase4",
     "cryptography",
@@ -25,3 +26,8 @@ theme_mode = "dark"
 [tool.flet.android.splash]
 icon_fit = "none"
 
+
+[tool.flet.android.permission]
+"android.permission.INTERNET" = true
+"android.permission.WRITE_EXTERNAL_STORAGE" = true
+"android.permission.REQUEST_INSTALL_PACKAGES" = true
