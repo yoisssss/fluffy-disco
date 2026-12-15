@@ -819,6 +819,14 @@ def main(page: ft.Page):
             ], expand=True)
             chat_area.content = chat_view
 
+            if page.width < 700:
+                sidebar_container.width = 0
+            def _on_page_resize(e=None):
+                if page.width < 700 and sidebar_container.width:
+                    sidebar_container.width = 0
+                    page.update()
+            page.on_resize = _on_page_resize
+
             page.add(ft.SafeArea(ft.Row([sidebar_container, chat_area], expand=True), expand=True))
             page.update()
             page.run_task(switch_chat, "global", "Общий чат")
