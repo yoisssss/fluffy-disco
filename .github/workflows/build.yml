@@ -21,6 +21,17 @@ jobs:
         run: |
           curl -sf -X PATCH "$FB_DB/settings.json" -H "Content-Type: application/json" -d '{"maintenance": 1}'
 
+      - name: Telegram — пост о начале техработ
+        env:
+          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          MSG="🛠️ Технические работы
+Скоро выйдет обновление/фикс, на мессенджер Aiva"
+          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${MSG}" > /dev/null
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -140,8 +151,29 @@ jobs:
           draft: false
           prerelease: false
 
+      - name: Telegram — пост о релизе
+        if: github.ref == 'refs/heads/main' && success()
+        env:
+          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          VER=$(grep -oP '(?<=^version = ")[^"]+' pyproject.toml | head -1)
+          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=Обновлено андроид приложение, скачать можно по ссылке https://clck.ru/3XfewV, ${VER}" > /dev/null
+
       # Выполняется всегда, даже если сборка упала или джоб отменили
       - name: Disable maintenance mode
         if: always()
         run: |
           curl -sf -X PATCH "$FB_DB/settings.json" -H "Content-Type: application/json" -d '{"maintenance": 0}'
+
+      - name: Telegram — пост об окончании техработ
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT_ID }}
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=🛠️ ✅ Технические работы закончились! Можно дальше пользоваться мессенджером Aiva!" > /dev/null
