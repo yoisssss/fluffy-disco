@@ -1,4 +1,4 @@
-﻿[project]
+[project]
 name = "messenger"
 version = "beta-0.1.4"
 dependencies = [
