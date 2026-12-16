@@ -195,6 +195,54 @@ def message_reaction_path(db_path: str, message_id: str, reaction: str, uid: str
     return f"{db_path}/{message_id}/reactions/{reaction}/{uid}"
 
 
+NOTIFICATION_BODY_LIMIT = 200
+NOTIFICATION_TITLE_LIMIT = 60
+
+
+def notification_text(
+    message: Any,
+    chat_id: str = "global",
+    fallback_user: str = "Aiva",
+    limit: int = NOTIFICATION_BODY_LIMIT,
+) -> tuple[str, str]:
+    """Заголовок и текст системного уведомления о новом сообщении."""
+    msg = message if isinstance(message, dict) else {}
+    sender = " ".join(str(msg.get("user") or fallback_user or "").split())[:NOTIFICATION_TITLE_LIMIT]
+    if not sender:
+        sender = "Aiva"
+    title = f"{sender} · Общий чат" if chat_id == "global" else sender
+    body = reply_preview(msg.get("text"), limit) or "Новое сообщение"
+    return title, body
+
+
+def new_incoming_messages(
+    known_ids: dict[str, set[str]],
+    chat_id: str,
+    messages: list[dict[str, Any]],
+    current_uid: str,
+) -> list[dict[str, Any]]:
+    """Новые входящие сообщения чата для уведомлений.
+
+    Первый вызов для каждого чата запоминает только идентификаторы (базовая
+    линия), чтобы не присылать уведомления о старой истории. При последующих
+    вызовах возвращает сообщения, которых ещё не было в ``known_ids``, и
+    которые написаны не текущим пользователем.
+    """
+    ids = {str(item.get("_id")) for item in messages if item.get("_id") is not None}
+    previous = known_ids.get(chat_id)
+    if previous is None:
+        known_ids[chat_id] = ids
+        return []
+    fresh = [
+        item
+        for item in messages
+        if str(item.get("_id")) not in previous
+        and str(item.get("uid") or "") != str(current_uid or "")
+    ]
+    previous.update(ids)
+    return fresh
+
+
 # Время жизни админ-сессии. Правила Firebase разрешают только окно до 10 минут.
 ADMIN_SESSION_TTL_MS = 10 * 60 * 1000
 

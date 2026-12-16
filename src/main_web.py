@@ -22,9 +22,11 @@ from aiva_core import (
     make_reply_payload,
     message_reaction_path,
     messages_path,
+    new_incoming_messages,
     normalize_email,
     normalize_reactions,
     normalize_reply,
+    notification_text,
     parse_messages,
     parse_verified_uids,
     presence_payload,
@@ -34,6 +36,11 @@ from aiva_core import (
 )
 
 log = logging.getLogger("aiva")
+
+try:
+    import flet_notifications as ftn
+except Exception:
+    ftn = None
 
 storage = None
 _idb_ok = False
@@ -115,6 +122,59 @@ def main(page: ft.Page):
     # Админ-сессия живёт только в памяти: ключ и сессия не сохраняются в браузере.
     admin_session_until = 0.0
     admin_session_uid = ""
+
+    notify_state = {
+        "service": None,
+        "granted": False,
+        "auto_requested": False,
+        "session": 0,
+        "watch_token": 0,
+        "known": {},
+        "peers": set(),
+        "next_id": 1,
+        "switch_chat": None,
+        "refresh_sidebar": None,
+        "options": None,
+    }
+
+    def _register_page_service(service):
+        try:
+            registry = getattr(page, "_services", None)
+            if registry is not None:
+                existing = getattr(registry, "_services", [])
+                if service not in existing:
+                    registry.register_service(service)
+                return
+        except Exception as ex:
+            log.debug("register_service: %s", ex)
+        try:
+            page.services.append(service)
+        except Exception as ex:
+            log.debug("services.append: %s", ex)
+
+    async def _on_notification_tap(e):
+        raw = getattr(e, "payload", None)
+        try:
+            data = json.loads(raw or "")
+        except Exception:
+            return
+        chat_id = str(data.get("chat_id") or "")
+        title = str(data.get("title") or chat_id)
+        switch = notify_state.get("switch_chat")
+        if not chat_id or switch is None or active_chat_id is None or is_maintenance:
+            return
+        try:
+            await switch(chat_id, title)
+        except Exception as ex:
+            log.debug("notification tap: %s", ex)
+
+    if ftn is not None:
+        try:
+            _notify_svc = ftn.Notifications(on_tap=lambda e: page.run_task(_on_notification_tap, e))
+            notify_state["service"] = _notify_svc
+            _register_page_service(_notify_svc)
+        except Exception as ex:
+            log.warning("flet-notifications недоступен: %s", ex)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -224,6 +284,13 @@ def main(page: ft.Page):
         admin_session_until = 0.0
         admin_session_uid = ""
         verified_uids.clear()
+        notify_state["session"] += 1
+        notify_state["watch_token"] += 1
+        notify_state["known"] = {}
+        notify_state["peers"] = set()
+        notify_state["switch_chat"] = None
+        notify_state["refresh_sidebar"] = None
+        notify_state["auto_requested"] = False
 
     async def set_presence(uid, online):
         if not uid:
@@ -469,6 +536,196 @@ def main(page: ft.Page):
             return
         verified_uids.clear()
         verified_uids.update(parse_verified_uids(raw))
+
+    NOTIFY_POLL_INTERVAL = 6.0
+    NOTIFY_PEERS_REFRESH = 20.0
+    NOTIFY_BATCH_LIMIT = 30
+
+    def _notify_snack(text):
+        try:
+            page.snack_bar = ft.SnackBar(ft.Text(text))
+            page.snack_bar.open = True
+            page.update()
+        except Exception:
+            pass
+
+    def _notification_options():
+        opts = notify_state.get("options")
+        if opts is None and ftn is not None:
+            opts = ftn.NotificationOptions(
+                android=ftn.AndroidOptions(
+                    channel=ftn.NotificationChannel(
+                        id="aiva_messages",
+                        name="Сообщения",
+                        description="Новые сообщения в Aiva",
+                        importance=ftn.AndroidImportance.HIGH,
+                    ),
+                    priority=ftn.AndroidPriority.HIGH,
+                ),
+                ios=ftn.DarwinOptions(present_alert=True, present_sound=True, present_badge=True),
+            )
+            notify_state["options"] = opts
+        return opts
+
+    async def notifications_are_enabled():
+        svc = notify_state.get("service")
+        if svc is None:
+            return False
+        try:
+            return bool(await svc.are_notifications_enabled())
+        except Exception as ex:
+            log.debug("are_notifications_enabled: %s", ex)
+            return False
+
+    async def _refresh_notify_sidebar():
+        refresh = notify_state.get("refresh_sidebar")
+        if refresh is not None:
+            try:
+                await refresh()
+            except Exception as ex:
+                log.debug("refresh_notify_sidebar: %s", ex)
+
+    async def request_notification_permission(show_feedback=False):
+        svc = notify_state.get("service")
+        if svc is None:
+            if show_feedback:
+                _notify_snack("Уведомления недоступны на этом устройстве")
+            return False
+        try:
+            ok = bool(await svc.request_permissions(alert=True, sound=True, badge=True))
+        except Exception as ex:
+            log.debug("request_permissions: %s", ex)
+            ok = False
+        notify_state["granted"] = ok
+        await _refresh_notify_sidebar()
+        if show_feedback:
+            _notify_snack("Уведомления включены" if ok else "Не удалось включить уведомления — разрешите их в настройках браузера")
+        return ok
+
+    async def on_notify_button_click(e=None):
+        svc = notify_state.get("service")
+        if svc is None:
+            _notify_snack("Уведомления недоступны на этом устройстве")
+            return
+        if notify_state.get("granted"):
+            _notify_snack("Уведомления уже включены")
+            return
+        await request_notification_permission(show_feedback=True)
+
+    async def fetch_notify_messages(chat_id):
+        limit = NOTIFY_BATCH_LIMIT
+        if chat_id == "global":
+            url = f"{DB_URL}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
+        else:
+            key = dm_chat_key(current_uid, chat_id)
+            url = f"{DB_URL}/dms/{key}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
+        try:
+            res = await get_req(url)
+            if res.status != 200:
+                return None
+            return parse_messages(await res.json())
+        except Exception as ex:
+            log.debug("notify fetch %s: %s", chat_id, ex)
+            return None
+
+    async def discover_notify_peers():
+        try:
+            res = await get_req(f"{DB_URL}/users.json")
+            if res.status != 200:
+                return None
+            all_users = await res.json() or {}
+        except Exception as ex:
+            log.debug("notify users: %s", ex)
+            return None
+        if not isinstance(all_users, dict):
+            return set()
+        found = set()
+        for peer_uid in list(all_users.keys()):
+            if not peer_uid or peer_uid == current_uid:
+                continue
+            try:
+                r = await get_req(
+                    f"{DB_URL}/dms/{dm_chat_key(current_uid, peer_uid)}/messages.json?shallow=true"
+                )
+                if r.status == 200 and await r.json():
+                    found.add(peer_uid)
+            except Exception:
+                continue
+        return found
+
+    async def notifications_watch(session_epoch, watch_token):
+        svc = notify_state.get("service")
+        if svc is None:
+            return
+        notify_state["granted"] = await notifications_are_enabled()
+        known = notify_state["known"]
+        peers = set(notify_state.get("peers") or ())
+        last_peers_refresh = 0.0
+        while (
+            notify_state.get("watch_token") == watch_token
+            and notify_state.get("session") == session_epoch
+            and current_uid
+            and not is_maintenance
+        ):
+            now = time.monotonic()
+            try:
+                if not peers or now - last_peers_refresh >= NOTIFY_PEERS_REFRESH:
+                    last_peers_refresh = now
+                    discovered = await discover_notify_peers()
+                    if discovered is not None:
+                        peers = set(discovered)
+                        for chat_id in list(known.keys()):
+                            if chat_id != "global" and chat_id not in peers:
+                                known.pop(chat_id, None)
+                if active_chat_id and active_chat_id != "global":
+                    peers.add(active_chat_id)
+                notify_state["peers"] = set(peers)
+                granted_now = await notifications_are_enabled()
+                if granted_now != notify_state.get("granted"):
+                    notify_state["granted"] = granted_now
+                    await _refresh_notify_sidebar()
+                if not notify_state.get("granted"):
+                    await asyncio.sleep(NOTIFY_POLL_INTERVAL)
+                    continue
+                for chat_id in ["global"] + sorted(peers):
+                    if (
+                        notify_state.get("watch_token") != watch_token
+                        or notify_state.get("session") != session_epoch
+                        or not current_uid
+                        or is_maintenance
+                    ):
+                        break
+                    messages = await fetch_notify_messages(chat_id)
+                    if messages is None:
+                        continue
+                    fresh = new_incoming_messages(known, chat_id, messages, current_uid)
+                    if not fresh or not notify_state.get("granted"):
+                        continue
+                    if chat_id == active_chat_id and getattr(page, "app_visible", True):
+                        continue
+                    for msg in fresh[:5]:
+                        title, body = notification_text(msg, chat_id)
+                        nav_title = "Общий чат" if chat_id == "global" else str(
+                            msg.get("user") or title or "Диалог"
+                        )
+                        payload = json.dumps(
+                            {"chat_id": chat_id, "title": nav_title}, ensure_ascii=False
+                        )
+                        nid = notify_state["next_id"]
+                        notify_state["next_id"] = 1 if nid >= 2_000_000_000 else nid + 1
+                        try:
+                            await svc.show(
+                                nid,
+                                title=title,
+                                body=body,
+                                payload=payload,
+                                options=_notification_options(),
+                            )
+                        except Exception as ex:
+                            log.debug("notification show: %s", ex)
+            except Exception as ex:
+                log.debug("notifications_watch: %s", ex)
+            await asyncio.sleep(NOTIFY_POLL_INTERVAL)
 
     async def load_admin_uid():
         nonlocal admin_uid
@@ -943,7 +1200,7 @@ def main(page: ft.Page):
                 nonlocal sidebar_signature
                 async with sidebar_lock:
                     controls = []
-                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE if page.theme_mode == ft.ThemeMode.DARK else ft.Icons.DARK_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=0)]), padding=15, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)))
+                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE if page.theme_mode == ft.ThemeMode.DARK else ft.Icons.DARK_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.NOTIFICATIONS_ACTIVE if notify_state.get("granted") else ft.Icons.NOTIFICATIONS_NONE, tooltip="Уведомления включены" if notify_state.get("granted") else "Включить уведомления", width=36, height=36, on_click=lambda e: page.run_task(on_notify_button_click, e)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=0)]), padding=15, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)))
 
                     def go_global(e): page.run_task(switch_chat, "global", "Общий чат")
                     _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
@@ -985,12 +1242,14 @@ def main(page: ft.Page):
                         if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
                             controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(active_chat_title.value[0].upper() if active_chat_title.value else "?", color="#FFFFFF")), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
                     except Exception as ex: log.warning("load_chats_sidebar: %s", ex)
-                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)))
+                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)), bool(notify_state.get("granted")))
                     if signature != sidebar_signature or not sidebar.controls:
                         sidebar.controls.clear()
                         sidebar.controls.extend(controls)
                         sidebar_signature = signature
                         sidebar.update()
+
+            notify_state["refresh_sidebar"] = load_chats_sidebar
 
             async def switch_chat(chat_id, title):
                 nonlocal active_chat_id, poll_generation, reply_target
@@ -1009,6 +1268,8 @@ def main(page: ft.Page):
                 await load_verified()
                 db_path = messages_path(DB_URL, chat_id, current_uid)
                 page.run_task(poll_messages, chat_id, db_path, generation)
+
+            notify_state["switch_chat"] = switch_chat
 
             async def poll_messages(chat_id, db_path, generation=None):
                 nonlocal active_chat_id
@@ -1446,6 +1707,8 @@ def main(page: ft.Page):
             page.update()
             start_presence()
             page.run_task(switch_chat, "global", "Общий чат")
+            notify_state["watch_token"] += 1
+            page.run_task(notifications_watch, notify_state["session"], notify_state["watch_token"])
         except Exception as ex:
             print(f"CRITICAL ERROR in build_main_layout: {ex}")
 

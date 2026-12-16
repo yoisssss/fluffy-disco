@@ -22,6 +22,8 @@ from aiva_core import (  # noqa: E402
     normalize_email,
     normalize_reactions,
     normalize_reply,
+    new_incoming_messages,
+    notification_text,
     other_uid,
     parse_messages,
     parse_verified_uids,
@@ -228,3 +230,48 @@ def test_with_auth_param_preserves_query_and_encodes_token():
     assert "auth=a%2Bb%2Fc%3D" in url
     # Повторный вызов не должен добавлять второй auth.
     assert with_auth_param(url, "next").count("auth=") == 1
+
+
+def test_notification_text_formats_sender_and_preview():
+    title, body = notification_text(
+        {"user": "  Алиса  ", "text": "  Привет,\nкак   дела?  "},
+        chat_id="peer1",
+    )
+    assert title == "Алиса"
+    assert body == "Привет, как дела?"
+
+    title, body = notification_text({"user": "Боб", "text": "x" * 300}, chat_id="global")
+    assert title == "Боб · Общий чат"
+    assert len(body) == 200
+    assert body.endswith("…")
+
+    title, body = notification_text({}, chat_id="peer1")
+    assert title == "Aiva"
+    assert body == "Новое сообщение"
+
+
+def test_new_incoming_messages_baseline_and_new_only():
+    known: dict[str, set[str]] = {}
+    old = [{"_id": "m1", "uid": "alice", "user": "Алиса", "text": "старое"}]
+    # Первый вызов — базовая линия, уведомлений нет.
+    assert new_incoming_messages(known, "global", old, "me") == []
+
+    with_own_and_new = old + [
+        {"_id": "m2", "uid": "me", "user": "Я", "text": "моё"},
+        {"_id": "m3", "uid": "bob", "user": "Боб", "text": "новое"},
+    ]
+    fresh = new_incoming_messages(known, "global", with_own_and_new, "me")
+    assert [m["_id"] for m in fresh] == ["m3"]
+    # Повторный вызов с тем же снимком ничего не возвращает.
+    assert new_incoming_messages(known, "global", with_own_and_new, "me") == []
+    # У каждого чата своя базовая линия.
+    assert new_incoming_messages(known, "peer1", [{"_id": "d1", "uid": "peer1"}], "me") == []
+    assert [
+        m["_id"]
+        for m in new_incoming_messages(
+            known,
+            "peer1",
+            [{"_id": "d1", "uid": "peer1"}, {"_id": "d2", "uid": "peer1"}],
+            "me",
+        )
+    ] == ["d2"]

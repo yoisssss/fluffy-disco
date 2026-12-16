@@ -24,9 +24,11 @@ from aiva_core import (
     make_reply_payload,
     message_reaction_path,
     messages_path,
+    new_incoming_messages,
     normalize_email,
     normalize_reactions,
     normalize_reply,
+    notification_text,
     parse_messages,
     parse_verified_uids,
     presence_payload,
@@ -43,10 +45,15 @@ try:
 except Exception:
     FletApkInstaller = None
 
+try:
+    import flet_notifications as ftn
+except Exception:
+    ftn = None
+
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.2.5"
+APP_VERSION = "beta-0.2.6"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "iVBORw0KGgoAAAANSUhEUgAAADAAAAArCAYAAAA+EwvfAAAPb0lEQVR42sVZa4xd1XX+vrX3OXdm7oyvPTPG7wcz4MEkpiGYhFdDyJ8oiZQmVdNKUaQ+1EpNpEipKuUPjdIfbZpGahSk5iFFeREIJAZCimmB2EAScGzMAMa8jBkb23jej/uYe+957bX644wRSCEyKZSj8+ucs4/W2t+3vvXY3DCyYWscYpmdnc273W5+xSVXbL78wqs2Ag7HZl+Y/c34A1MAEgwhGlk34qMwIAnqSBIAAKpZpglpeIcujm3btv1Y+1T6iUs+sfEz1//d34ysu/C6HtezOulmxWK7MTvZPHNkYmbiifETvz2698DdkwA6GIbfvnZ7HIdYsizTNE2N75AT3LRp0+Ydm9419K3Pf/sHY5tHLmcF0DrQXkrTdpJknSyxdtJNFpcXpiYbZ59+ee7E4weOHTiy9+CeUwA66IO7aM1FLooi10UXWZbp/6sDAIbvuPHeGz95w0e/IBtQhFYhmBF022qFaYDBLJhmmoc0T0Kzs5wudhYmpxszz07MvfTEUy8fevJnj/7kJFJ0AHB0dGMcxzVBt4slAJS0RKYLvB0ocePGC3fce+MDt7/n4osuT0RDOp+HvFMUgRq8c07oPZ3zjqoAVM1U80I7WYZW0knqy/XZ6aXpYxMLxw4+fuax8Z8fvO1k2kyX0QeMbhiNXLXqkSTImplm8tajw49f9/H3/8tf3HTL1sGN20NR5O1OlhUWCkgIDuK8j713LhYnjLz3TpwTBwAaNAChMO1mnaLVaSdLzcbSTGv2hZcWjh868vLhw3f99rYTrVargT5wZP1IXKlU2O2+tTTjZSO73/2tv//+97bUtlxKhrQozIKpOSHMIKDQO+9hql68RN5FPvI+8mQUOXEiBFVDYZYXwTppps1Oq1Nv1ZfONqafOzU/cfCJlw6P3/bYDyeyVlYHIKOjo3G/73dZmlld6saE1mM9BLp4s4pGAGtv+eLdX3rv+is/E8VRJmREEgbQCJAC75xQFaSAIE3UhGTsvY8iF0Wxc3HsRBwNgGlQzbJgnU5mrU4nW1yen56qzxw7uXhm/PHjvzn484O3T7RarTr6IKMbRiPvvbOuMU1Tc/LmZNlVq9UB72Vp55bLrq/Gq6oUQmEECSHpXeRNgzofeQpFYYBQYLAQVFUNIbeQZlmhagrA+di5uFdcXzWWgVqPH64Nrt5UWzc6smbTlZdtvfz6j77nE1det/OGjetqG+zwyd82Js9MdhYaC0V1fZW9vascAIYQzssJXrzr4pHjR493f/gPP7/xPVuv+PO+uNfo6GgUkvTee6gphCIUqqqJkOVN805ENWgIZl6EABjFwrgivlIRkV4A3lOoFgpY6Bo6nSS0G0kx35yfnV1aOP7S7PHHxk8eOvSzJ/cca83P1wFgdHS00u/7XZIkaGa5At3fqWJuYM1ALWcewrLOvXv0smsGotoqCsUx8jCAEFppLAwQTxFIiQ4IUsQToKMTEnQCC4Uhzyl5GoqQWkBRfsmIElVFelZ5qQ5V3dDqNbVNq9eNbF+7ffdlW/7o+o/u+sgV1+y8YePQ2s328JH7l2ZmZtoL+UJYNzgotUotKlAwxAHwIDzIguD67eu31So1Hjt2LPn252/+3FUj13+2GvfTUbyUNsEA0FGEFG8kBKAQIEqYgPIhjEIaSNoKn0iYmCFyInSg7yN9nyN7FS72AsCQw4p2QNbMrVnvFHPNhemzS5NHT8ydOnzopUcO//TXNx9P07SBPvjtF2yPK1Zh7nJNksRctVZdU3EVAtDp1vQrV+649tr+qDYUOUcABEuqUbgS0qQIAUchRZw4IYVCcc45AUWEYBSJiAhpdOK8M6OYCUJmWnQUTABLzRCUrFBYE8RDXvqGe2V4cPWqzas3XXLh0Lard2+94oMf2/3x91596QfWreodzB958uHGQmOhu2HDBpckCVytWhvIskyHhob8+NOH56+69NrV61ZtuaonjpR0niBJoRmIcrNLg8V7QgQUISniSiiEKJ86kA4QAUQMzhF0LAOJAgNRpKragWnbVFM1s2BSgUjNSTzkbGC44obWrF69fs36kdGhi67dvW33DX9y9Z++d2TbDtyx76cTg4ODzg0MDNQAgAkha4STU7PTV+646ppVcW3IWNpnMBIkAK4E0quIUEoWlaCQTgi6EjoKISLindAJhSBESBEQMNCV/4Y6sa6ZLauxRUMXMA2QHsLWmFXW9Lj+od5oaHBVbWtt6yU7LtjxoZ1bdtZv+eWPx191oGCBNf1roqeePzz3vnd9YNWG1ZveH7nY6OjFOaEZhKVBUrLFqZmSsJJEWIFAzTkpDRSsGCwUAkaDrMSPE0cScF4IocCJEF40VyIxC81CQ1toLSeAGXoDXC2iH6bVVq+qDMfDO04uTO1/1YFzsuoGHKanZ2au2HHNdQO9/asjX4lpFApMvPPB1GwlOHjultJ4g1GERpKlQAEihJkCJWsgIAUARctFCpoaPAU0hQmoQkCdaE6EpCi0pQENgbUDlArAkZn0LreWDshrNTXLMh3uG44PPLPvzPNnj96TpYlZAVWoqgGFqpmRarCgwUzVVNVCUAtqUBABoJrBzBAMNEgZQwqaOqoKghmKoKqKcp0RQRWAlOnfSvEjDE6cwESKRC1bDEVxxpQzYEjyPGjA6xwwMyZJgsFNg9HN+79192x38WSmmZaS7yLvopLNZQliBpSSaaRZ+SAoEAwIMA0KTfNgeaEWFAiqlmuwIpgFJYIaVAk1MwWQq0IBM1MDrKSkgQCdSHlrRus0s2KuPn/20YlHX/SvS2u9ADu0tbUt/qljj70yMff8PYPV4YtjH6tzhKqV2i/Owc45DVhJb9AAUwMhUAPFEYBBFWo0lhFrZmblGoC0ko0BakIBYTSDAiv6BgKmCEUo2kW3Y1lgM2/hiVNP3bJn/56J18UACyIwmKQK1+O41Jqa2T3yx9cPxKuHonjld6QZ6EAnQicrxAZXdIoUMTWagaakKhDMGAIsqKkGo4USJbPyuzLJl145ERAGiohSLS+ypN3tdJtJK51fWuycqr8ycejsgW//7X/85Y9HR0cj/7sKpISJDQ0NVfYd3nf6k9c+d89w/7ovRHlNJWJUxm1Zx67khnLrATMzaLl7MDNQXy1dTEuTlQY6CgwKUACYqRkdhbKyR6qmaZq2u0kSOslyPteZnZxcmnni2CvPPnTboTuOPHv8sZnR0dGo0+nQv1GVl6apDQ/3ub0H99w3tu6yP+up9G+pxAKWcSllegZKVpRMNQNKFpfUFdNgZud8K8kCmmJFcst0QhEAHrBgliZFupx1ska7mc60Zk+eXDz+y4ee2f/gTx74/nEA6ebNg/HY2FhPM28qSXtjByS1tWu3xf9z8K4Tn7r6rx8e7NvwV3ElVjgTGEnRsNJQEHDUUvLhaabB1IwMgCjKrSZNhWYsSw4HlAu8lAVKkqVpt5ukrfayTtXPPv/c1NN33XroR7889OQjkwDcyMhIpaKVvjRNrdVqhXM1jv99tXa320W1WtUHx++868ILxj68qndgM6Nzuy8CmBEAyrAzAAgllaErD8pNJwgTEYMQFJrRgc455kURsjRLm42WvtI6PfHs1FN3/uCB7+598sVD04ODg9HOnTuraZpakiSWILEVu19TTr8+keG1Ae1yx+H1w/7B8X2zN1z5kZHB/vW7eqMYlBJ1t9IYgCWbufJzNQNFHKzMumUyFjoRek9xHiaODEUoGq1Od7IxufT0zPie7+/7z3+76c6v7U8rnXx03WgfPdnpdLQoijfc5N+LQMrUeru9BJA+/uJvfjE69K6PVXurq3sjlK0jjO6c1UJ5VVJFaGpWvlUhAOdIJ4bIA3Ded9tpt9Xq6OmliRcefOa+m/71ti891DcMGxsb60sbqS22F/PzGcO8IQIlTYg0pLZq3To3Pv7rmRt2f2zXUO+6HT0VTzpQgLIwI0A4lvFQajxWxkBCwgnFe5iPFM5FrrmcJfP1pfTZ2SP7v3Hv1/7pR/d/Z3xsbKynxw24TqdjKmokz6snlvP5qN85X0/qy0dPP3FvM2l2C82zlWLMKIA4gAwoczKNNIoDCDMRQDzgI4r33rWW02SuMd85Mn34zs9949NffHRi3+mLd13cnzebmmWZovfNjVV+LwKvkVTUajV/7PSz09e9+8PXrOlduyXuIcStOCAwCmEsA1jKwKAITRwk9g4+MnTaIZ+rN7IXp56+/7Pf/PSXq7VqMlwbjltLrVCsIH6uVTzf67wQIGnD/cP++KlnZ0/MvnBfs9vKVC2IUIRE2cwoxMHEwSCqQsA5NR+ZxhUwy0KxtNgpziydeuYb937lq3Ecd/tdf9RqtUKJWsl3Jm9uLiTn+2E9qWO4ry/ee/j2/fPtqZOdJLeyzlcAirIhAETMRAx0ZR8cR0SuakuNLJ9qnzl7z6HbvnrgyK+mBgcHexpZ4/88oTtvB1LS1m7bFu87dPfEK/NnD7S7mYSgBcpOxvhqA0YpJ6ow58tms90s0oVmPX367OM/+s69Xz+wa9euaqvVCm/FaPG8HaCk1lElgPzg8Yf+u9Fut5I8mPgylYkQzpXjFhGD90AUAUkS8ka9G07XTzz21Tv++c6LLrqoZ+4tMv5NOQAAWd7U0dHR3lseuGl8pjl5eLlt0UrDjJXSzsSZOQ/znlADmo08n23PLjz8zL3fnZo6VReRCEjwjjgAAHEcS5IknZcmn7i/sdzsFrkgirjS65byea5xb3WKbL7V0dMLJx765l3//ujOnTsraSN9S88Izp9CCY0JLa2nNrh5sLL34K2/XmjOn1zuFEQ59QE8zQkQRURRGJr1ophtzUzfM377rX19feh2u8hdHiQTfccQSJjYcN/m+MAzvzpztj7xUKNdiKqDc6SYgmLmnMhyS/NmqxVOzz93354Hf/jctm3bKm/H8ZP8IYvI1FCFPTVx8MGF1vxCpxPMe0JIEzGkWQiLjTyfXV6cfeS5e+7q6+sL2ukQb8P1BzmQpg0bWTfSs2f/d47ONSefXl7OYaLqI4Pzjq1myJvtrp1ZOv7wTx64+fiWLVt60rfpFPMPdIAWRQMy35pvHD116K75VrMIXe/EBN22Wb2BeK4zPfngk7+4vXdoSLtmlFTeFgfOqxb6nVWqtDF0wab4vx695YX3Xfqhimh1rNkyziwsJy8vvPz8/qO/+Mr39n790KatF/QgKZhqet4V5ps8pdy45U2v6i2PTaMockVUFGdfOiv/+KkvX7Vp7SVjSbE4t/fwrY8fePLA2ZGRkajb7aJSqfDtOj/+X+t4hMUgEUzmAAAAAElFTkSuQmCC"
@@ -67,6 +74,60 @@ def main(page: ft.Page):
     # Админ-сессия живёт только в памяти: ключ и сессия не сохраняются на устройстве.
     admin_session_until = 0.0
     admin_session_uid = ""
+
+    is_web_app = False
+    notify_state = {
+        "service": None,
+        "granted": False,
+        "auto_requested": False,
+        "session": 0,
+        "watch_token": 0,
+        "known": {},
+        "peers": set(),
+        "next_id": 1,
+        "switch_chat": None,
+        "refresh_sidebar": None,
+        "options": None,
+    }
+
+    def _register_page_service(service):
+        try:
+            registry = getattr(page, "_services", None)
+            if registry is not None:
+                existing = getattr(registry, "_services", [])
+                if service not in existing:
+                    registry.register_service(service)
+                return
+        except Exception as ex:
+            log.debug("register_service: %s", ex)
+        try:
+            page.services.append(service)
+        except Exception as ex:
+            log.debug("services.append: %s", ex)
+
+    async def _on_notification_tap(e):
+        raw = getattr(e, "payload", None)
+        try:
+            data = json.loads(raw or "")
+        except Exception:
+            return
+        chat_id = str(data.get("chat_id") or "")
+        title = str(data.get("title") or chat_id)
+        switch = notify_state.get("switch_chat")
+        if not chat_id or switch is None or active_chat_id is None or is_maintenance:
+            return
+        try:
+            await switch(chat_id, title)
+        except Exception as ex:
+            log.debug("notification tap: %s", ex)
+
+    if ftn is not None:
+        try:
+            _notify_svc = ftn.Notifications(on_tap=lambda e: page.run_task(_on_notification_tap, e))
+            notify_state["service"] = _notify_svc
+            _register_page_service(_notify_svc)
+        except Exception as ex:
+            log.warning("flet-notifications недоступен: %s", ex)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -338,6 +399,13 @@ def main(page: ft.Page):
         admin_session_until = 0.0
         admin_session_uid = ""
         verified_uids.clear()
+        notify_state["session"] += 1
+        notify_state["watch_token"] += 1
+        notify_state["known"] = {}
+        notify_state["peers"] = set()
+        notify_state["switch_chat"] = None
+        notify_state["refresh_sidebar"] = None
+        notify_state["auto_requested"] = False
 
     async def set_presence(uid, online):
         if not uid:
@@ -554,6 +622,232 @@ def main(page: ft.Page):
             return
         verified_uids.clear()
         verified_uids.update(parse_verified_uids(raw))
+
+    NOTIFY_POLL_INTERVAL = 6.0
+    NOTIFY_PEERS_REFRESH = 20.0
+    NOTIFY_BATCH_LIMIT = 30
+
+    def _notify_snack(text):
+        try:
+            page.snack_bar = ft.SnackBar(ft.Text(text))
+            page.snack_bar.open = True
+            page.update()
+        except Exception:
+            pass
+
+    def _notification_options():
+        opts = notify_state.get("options")
+        if opts is None and ftn is not None:
+            opts = ftn.NotificationOptions(
+                android=ftn.AndroidOptions(
+                    channel=ftn.NotificationChannel(
+                        id="aiva_messages",
+                        name="Сообщения",
+                        description="Новые сообщения в Aiva",
+                        importance=ftn.AndroidImportance.HIGH,
+                    ),
+                    priority=ftn.AndroidPriority.HIGH,
+                ),
+                ios=ftn.DarwinOptions(present_alert=True, present_sound=True, present_badge=True),
+            )
+            notify_state["options"] = opts
+        return opts
+
+    async def notifications_are_enabled():
+        svc = notify_state.get("service")
+        if svc is None:
+            return False
+        try:
+            return bool(await svc.are_notifications_enabled())
+        except Exception as ex:
+            log.debug("are_notifications_enabled: %s", ex)
+            return False
+
+    async def _refresh_notify_sidebar():
+        refresh = notify_state.get("refresh_sidebar")
+        if refresh is not None:
+            try:
+                await refresh()
+            except Exception as ex:
+                log.debug("refresh_notify_sidebar: %s", ex)
+
+    async def request_notification_permission(show_feedback=False):
+        svc = notify_state.get("service")
+        if svc is None:
+            if show_feedback:
+                _notify_snack("Уведомления недоступны на этом устройстве")
+            return False
+        try:
+            ok = bool(await svc.request_permissions(alert=True, sound=True, badge=True))
+        except Exception as ex:
+            log.debug("request_permissions: %s", ex)
+            ok = False
+        notify_state["granted"] = ok
+        await _refresh_notify_sidebar()
+        if show_feedback:
+            _notify_snack("Уведомления включены" if ok else "Не удалось включить уведомления — разрешите их в настройках")
+        return ok
+
+    async def on_notify_button_click(e=None):
+        svc = notify_state.get("service")
+        if svc is None:
+            _notify_snack("Уведомления недоступны на этом устройстве")
+            return
+        if notify_state.get("granted"):
+            if not is_web_app and page.platform in (
+                ft.PagePlatform.ANDROID,
+                ft.PagePlatform.IOS,
+                ft.PagePlatform.MACOS,
+            ):
+                try:
+                    await svc.open_settings()
+                    return
+                except Exception as ex:
+                    log.debug("open_settings: %s", ex)
+            _notify_snack("Уведомления уже включены")
+            return
+        if await request_notification_permission(show_feedback=False):
+            _notify_snack("Уведомления включены")
+            return
+        if page.platform in (
+            ft.PagePlatform.ANDROID,
+            ft.PagePlatform.IOS,
+            ft.PagePlatform.MACOS,
+        ):
+            try:
+                await svc.open_settings()
+                return
+            except Exception as ex:
+                log.debug("open_settings: %s", ex)
+        _notify_snack("Не удалось включить уведомления — разрешите их в настройках")
+
+    async def fetch_notify_messages(chat_id):
+        limit = NOTIFY_BATCH_LIMIT
+        if chat_id == "global":
+            url = f"{DB_URL}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
+        else:
+            key = dm_chat_key(current_uid, chat_id)
+            url = f"{DB_URL}/dms/{key}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
+        try:
+            res = await asyncio.to_thread(get_req, url)
+        except Exception as ex:
+            log.debug("notify fetch %s: %s", chat_id, ex)
+            return None
+        if res.status_code != 200:
+            return None
+        try:
+            return parse_messages(res.json())
+        except Exception:
+            return None
+
+    async def discover_notify_peers():
+        try:
+            res = await asyncio.to_thread(get_req, f"{DB_URL}/users.json")
+            if res.status_code != 200:
+                return None
+            all_users = res.json() or {}
+        except Exception as ex:
+            log.debug("notify users: %s", ex)
+            return None
+        if not isinstance(all_users, dict):
+            return set()
+        found = set()
+        for peer_uid in list(all_users.keys()):
+            if not peer_uid or peer_uid == current_uid:
+                continue
+            try:
+                r = await asyncio.to_thread(
+                    get_req,
+                    f"{DB_URL}/dms/{dm_chat_key(current_uid, peer_uid)}/messages.json?shallow=true",
+                )
+                if r.status_code == 200 and r.json():
+                    found.add(peer_uid)
+            except Exception:
+                continue
+        return found
+
+    async def notifications_watch(session_epoch, watch_token):
+        svc = notify_state.get("service")
+        if svc is None:
+            return
+        notify_state["granted"] = await notifications_are_enabled()
+        if not is_web_app and not notify_state.get("granted") and not notify_state.get("auto_requested"):
+            notify_state["auto_requested"] = True
+            try:
+                notify_state["granted"] = bool(
+                    await svc.request_permissions(alert=True, sound=True, badge=True)
+                )
+                await _refresh_notify_sidebar()
+            except Exception as ex:
+                log.debug("auto request_permissions: %s", ex)
+        known = notify_state["known"]
+        peers = set(notify_state.get("peers") or ())
+        last_peers_refresh = 0.0
+        while (
+            notify_state.get("watch_token") == watch_token
+            and notify_state.get("session") == session_epoch
+            and current_uid
+            and not is_maintenance
+        ):
+            now = time.monotonic()
+            try:
+                if not peers or now - last_peers_refresh >= NOTIFY_PEERS_REFRESH:
+                    last_peers_refresh = now
+                    discovered = await discover_notify_peers()
+                    if discovered is not None:
+                        peers = set(discovered)
+                        for chat_id in list(known.keys()):
+                            if chat_id != "global" and chat_id not in peers:
+                                known.pop(chat_id, None)
+                if active_chat_id and active_chat_id != "global":
+                    peers.add(active_chat_id)
+                notify_state["peers"] = set(peers)
+                granted_now = await notifications_are_enabled()
+                if granted_now != notify_state.get("granted"):
+                    notify_state["granted"] = granted_now
+                    await _refresh_notify_sidebar()
+                if not notify_state.get("granted"):
+                    await asyncio.sleep(NOTIFY_POLL_INTERVAL)
+                    continue
+                for chat_id in ["global"] + sorted(peers):
+                    if (
+                        notify_state.get("watch_token") != watch_token
+                        or notify_state.get("session") != session_epoch
+                        or not current_uid
+                        or is_maintenance
+                    ):
+                        break
+                    messages = await fetch_notify_messages(chat_id)
+                    if messages is None:
+                        continue
+                    fresh = new_incoming_messages(known, chat_id, messages, current_uid)
+                    if not fresh or not notify_state.get("granted"):
+                        continue
+                    if chat_id == active_chat_id and getattr(page, "app_visible", True):
+                        continue
+                    for msg in fresh[:5]:
+                        title, body = notification_text(msg, chat_id)
+                        nav_title = "Общий чат" if chat_id == "global" else str(
+                            msg.get("user") or title or "Диалог"
+                        )
+                        payload = json.dumps(
+                            {"chat_id": chat_id, "title": nav_title}, ensure_ascii=False
+                        )
+                        nid = notify_state["next_id"]
+                        notify_state["next_id"] = 1 if nid >= 2_000_000_000 else nid + 1
+                        try:
+                            await svc.show(
+                                nid,
+                                title=title,
+                                body=body,
+                                payload=payload,
+                                options=_notification_options(),
+                            )
+                        except Exception as ex:
+                            log.debug("notification show: %s", ex)
+            except Exception as ex:
+                log.debug("notifications_watch: %s", ex)
+            await asyncio.sleep(NOTIFY_POLL_INTERVAL)
 
     def show_login(error_msg=None):
         nonlocal is_maintenance
@@ -988,7 +1282,7 @@ def main(page: ft.Page):
                 nonlocal sidebar_signature
                 async with sidebar_lock:
                     controls = []
-                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))])]), padding=15))
+                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE if page.theme_mode == ft.ThemeMode.DARK else ft.Icons.DARK_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.NOTIFICATIONS_ACTIVE if notify_state.get("granted") else ft.Icons.NOTIFICATIONS_NONE, tooltip="Уведомления включены" if notify_state.get("granted") else "Включить уведомления", width=36, height=36, on_click=lambda e: page.run_task(on_notify_button_click, e)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))])]), padding=15))
 
                     def go_global(e): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, "global", "Общий чат")
                     _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
@@ -1029,13 +1323,14 @@ def main(page: ft.Page):
                             controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color="#FFFFFF"), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
                     except Exception as ex:
                         log.warning("load_chats_sidebar: %s", ex)
-                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)))
+                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)), bool(notify_state.get("granted")))
                     if signature != sidebar_signature or not sidebar.controls:
                         sidebar.controls.clear()
                         sidebar.controls.extend(controls)
                         sidebar_signature = signature
                         sidebar.update()
 
+            notify_state["refresh_sidebar"] = load_chats_sidebar
             poll_wakeup = asyncio.Event()
             POLL_INTERVAL = 0.75  # быстрый опрос активного чата, секунд
 
@@ -1054,6 +1349,8 @@ def main(page: ft.Page):
                 db_path = messages_path(DB_URL, chat_id, current_uid)
                 page.run_task(poll_messages, chat_id, db_path, generation)
                 await asyncio.gather(load_chats_sidebar(), load_verified())
+
+            notify_state["switch_chat"] = switch_chat
 
             async def poll_messages(chat_id, db_path, generation=None):
                 nonlocal active_chat_id
@@ -1540,6 +1837,8 @@ def main(page: ft.Page):
             start_presence()
             page.run_task(switch_chat, "global", "Общий чат")
             page.run_task(check_update)
+            notify_state["watch_token"] += 1
+            page.run_task(notifications_watch, notify_state["session"], notify_state["watch_token"])
         except Exception as ex:
             print(f"CRITICAL ERROR in build_main_layout: {ex}")
 

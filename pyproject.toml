@@ -1,8 +1,9 @@
 [project]
 name = "messenger"
-version = "beta-0.2.5"
+version = "beta-0.2.6"
 dependencies = [
     "flet",
+    "flet-notifications",
     "pyrebase4",
     "cryptography",
     "pycryptodome"
@@ -32,6 +33,7 @@ icon_fit = "none"
 
 [tool.flet.android.permission]
 "android.permission.INTERNET" = true
+"android.permission.POST_NOTIFICATIONS" = true
 "android.permission.WRITE_EXTERNAL_STORAGE" = true
 "android.permission.REQUEST_INSTALL_PACKAGES" = true
 
