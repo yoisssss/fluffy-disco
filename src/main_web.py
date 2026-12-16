@@ -6,9 +6,21 @@ import flet as ft
 import datetime
 import asyncio
 import json
+import logging
 import sys
-import re
 from pyodide.http import pyfetch
+
+from aiva_core import (
+    is_temp_email,
+    is_valid_email,
+    messages_path,
+    normalize_email,
+    other_uid,
+    parse_verified_uids,
+    utc_now_iso,
+)
+
+log = logging.getLogger("aiva")
 
 storage = None
 _idb_ok = False
@@ -17,7 +29,8 @@ if sys.platform == "emscripten":
     try: storage = js.localStorage
     except Exception:
         try: storage = js.window.localStorage
-        except Exception: pass
+        except Exception as ex:
+            log.debug("localStorage недоступен: %s", ex)
     # на сайте Python работает в worker, где localStorage недоступен — используем IndexedDB
     try:
         from pyodide.code import eval_js as _eval_js
@@ -70,9 +83,6 @@ if sys.platform == "emscripten":
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-# проверка почты перед регистрацией: синтаксис + временные домены + реальный ли домен (MX/A)
-EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
-TEMP_DOMAINS = {"mailinator.com", "10minutemail.com", "10minutemail.net", "tempmail.com", "temp-mail.org", "tempmail.ru", "guerrillamail.com", "guerrillamail.net", "sharklasers.com", "yopmail.com", "yopmail.net", "trashmail.com", "trashmail.ru", "mailnesia.com", "dispostable.com", "getnada.com", "getairmail.com", "fakeinbox.com", "spam4.me", "grr.la", "maildrop.cc", "moakt.com", "1secmail.com", "1secmail.net", "1secmail.org", "tmpmail.net", "tmpmail.org", "tempmailo.com", "emailondeck.com", "mailcatch.com", "tempr.email", "discard.email", "spamgourmet.com", "throwawaymail.com", "mohmal.com", "mytemp.email"}
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
 
@@ -85,6 +95,8 @@ def main(page: ft.Page):
 
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
     is_maintenance = False
+    maintenance_watch_running = False
+    poll_generation = 0
     verified_uids = set()
     admin_uid = ""
 
@@ -95,24 +107,33 @@ def main(page: ft.Page):
         if storage: storage.setItem(SESSION_KEY, _s)
         if _idb_ok:
             try: await js.aivaIdbSet(SESSION_KEY, _s)
-            except Exception: pass
+            except Exception as ex: log.warning("save_session: ошибка записи IndexedDB: %s", ex)
 
     async def load_session():
         if storage:
             data = storage.getItem(SESSION_KEY)
-            if data: return json.loads(data)
+            if data:
+                try:
+                    return json.loads(data)
+                except Exception:
+                    log.warning("load_session: повреждён JSON в localStorage")
         if _idb_ok:
             try:
                 data = await js.aivaIdbGet(SESSION_KEY)
-                if data: return json.loads(data)
-            except Exception: pass
+                if data:
+                    try:
+                        return json.loads(data)
+                    except Exception:
+                        log.warning("load_session: повреждён JSON в IndexedDB")
+            except Exception:
+                log.exception("load_session: ошибка чтения IndexedDB")
         return None
 
     async def clear_session():
         if storage: storage.removeItem(SESSION_KEY)
         if _idb_ok:
             try: await js.aivaIdbDel(SESSION_KEY)
-            except Exception: pass
+            except Exception as ex: log.warning("clear_session: ошибка удаления IndexedDB: %s", ex)
 
     async def post_req(url, data):
         if is_maintenance: raise Exception("Технические работы")
@@ -129,13 +150,18 @@ def main(page: ft.Page):
         res = await pyfetch(url, method="PUT", headers={"Content-Type": "application/json"}, body=json.dumps(data))
         return res
 
+    async def patch_req(url, data):
+        if is_maintenance: raise Exception("Технические работы")
+        res = await pyfetch(url, method="PATCH", headers={"Content-Type": "application/json"}, body=json.dumps(data))
+        return res
+
     async def check_email_real(email):
         # проверка перед регистрацией: корректный ли адрес и принимает ли домен письма
-        email = (email or "").strip().lower()
-        if not EMAIL_RE.match(email):
+        email = normalize_email(email)
+        if not is_valid_email(email):
             raise Exception("Введите корректный email (например, name@example.com)")
         domain = email.split("@")[1]
-        if domain in TEMP_DOMAINS:
+        if is_temp_email(email):
             raise Exception("Временная почта не подходит — используйте постоянный email")
         checked = False
         for host in ("dns.google", "dns.alidns.com"):
@@ -208,15 +234,8 @@ def main(page: ft.Page):
             if _ev or await is_admin_approved() or (admin_uid and current_uid == admin_uid):
                 build_main_layout()
                 return
-            try:
-                if False:
-                    build_main_layout()
-                    return
-                notice_text.value = "Почта ещё не подтверждена. Проверьте письмо (и папки «Спам»/«Рассылки»), подтвердите и попробуйте ещё раз."
-                page.update()
-            except Exception as ex:
-                notice_text.value = str(ex)
-                page.update()
+            notice_text.value = "Почта ещё не подтверждена. Проверьте письмо (и папки «Спам»/«Рассылки»), подтвердите и попробуйте ещё раз."
+            page.update()
 
         async def resend_verify(e):
             ok, _verr = await send_verify_email()
@@ -224,7 +243,8 @@ def main(page: ft.Page):
             page.update()
 
         async def verify_logout(e):
-            nonlocal active_chat_id
+            nonlocal active_chat_id, poll_generation
+            poll_generation += 1
             active_chat_id = None
             await clear_session()
             show_login()
@@ -237,19 +257,44 @@ def main(page: ft.Page):
         page.update()
 
     def show_maintenance():
-        nonlocal active_chat_id, is_maintenance
+        nonlocal active_chat_id, is_maintenance, poll_generation, maintenance_watch_running
+        poll_generation += 1
         is_maintenance = True; active_chat_id = None
         page.clean(); page.padding = 10
         page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("🛠️", size=80), ft.Text("Технические работы.", size=28, weight=ft.FontWeight.BOLD), ft.Text("Скоро все починим!", size=20)], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
+        if not maintenance_watch_running:
+            maintenance_watch_running = True
+            page.run_task(maintenance_watch)
+
+    async def maintenance_watch():
+        # раз в 30 секунд проверяем, не закончились ли техработы
+        nonlocal is_maintenance, maintenance_watch_running
+        try:
+            while is_maintenance:
+                await asyncio.sleep(30)
+                if not is_maintenance:
+                    return
+                try:
+                    flag = await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()
+                except Exception:
+                    log.debug("maintenance_watch: нет связи с БД")
+                    continue
+                if flag not in [1, "1"]:
+                    is_maintenance = False
+                    show_login("Технические работы завершены — войдите снова.")
+                    return
+        finally:
+            maintenance_watch_running = False
 
     async def maintenance_kick():
-        nonlocal is_maintenance
+        nonlocal is_maintenance, active_chat_id, poll_generation
         try:
             flag = await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()
         except Exception:
             return False
         if flag in [1, "1"]:
+            poll_generation += 1
             is_maintenance = True; active_chat_id = None
             await clear_session()
             show_maintenance()
@@ -261,13 +306,8 @@ def main(page: ft.Page):
             raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
         except Exception:
             return
-        _new = set()
-        try:
-            if isinstance(raw, str): _new = {u.strip() for u in raw.split(",") if u.strip()}
-            elif isinstance(raw, dict): _new = {str(u) for u in raw.keys()}
-            elif isinstance(raw, list): _new = {str(u) for u in raw}
-        except Exception: pass
-        verified_uids.clear(); verified_uids.update(_new)
+        verified_uids.clear()
+        verified_uids.update(parse_verified_uids(raw))
 
     async def load_admin_uid():
         nonlocal admin_uid
@@ -282,13 +322,7 @@ def main(page: ft.Page):
             raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
         except Exception:
             return False
-        _uids = set()
-        try:
-            if isinstance(raw, str): _uids = {u.strip() for u in raw.split(",") if u.strip()}
-            elif isinstance(raw, dict): _uids = {str(u) for u in raw.keys()}
-            elif isinstance(raw, list): _uids = {str(u) for u in raw}
-        except Exception: pass
-        return current_uid in _uids
+        return current_uid in parse_verified_uids(raw)
 
     def show_login(error_msg=None):
         nonlocal is_maintenance
@@ -333,7 +367,8 @@ def main(page: ft.Page):
                 try:
                     if loading_ring.page is not None:
                         loading_ring.visible = False; btn_login.disabled = False; btn_register.disabled = False; email_input.disabled = False; pass_input.disabled = False; page.update()
-                except RuntimeError: pass
+                except RuntimeError:
+                    log.debug("auth: экран уже перестроен")
 
         async def do_register(e):
             nonlocal user_info, current_email, current_uid, current_name
@@ -349,6 +384,8 @@ def main(page: ft.Page):
                 
                 await put_req(f"{DB_URL}/users/{current_uid}.json", {"display_name": current_name, "email": current_email})
                 await save_session(data['refreshToken'], current_email, current_uid, current_name)
+                await load_admin_uid()
+                await load_verified()
                 _vok, _verr = await send_verify_email()
                 show_verify_screen(_verr if not _vok else None)
             except Exception as ex: show_error(str(ex))
@@ -356,7 +393,8 @@ def main(page: ft.Page):
                 try:
                     if loading_ring.page is not None:
                         loading_ring.visible = False; btn_login.disabled = False; btn_register.disabled = False; email_input.disabled = False; pass_input.disabled = False; page.update()
-                except RuntimeError: pass
+                except RuntimeError:
+                    log.debug("auth: экран уже перестроен")
 
         def _login_click(e):
             error_banner.visible = False
@@ -453,36 +491,40 @@ def main(page: ft.Page):
                     dms_data = await (await get_req(f"{DB_URL}/dms.json")).json()
                     all_users = await (await get_req(f"{DB_URL}/users.json")).json() or {}
                     if dms_data:
-                        for dm_key in dms_data.keys():
-                            if current_uid in dm_key:
-                                other_uid = dm_key.replace(current_uid, "").replace("_", "")
-                                if other_uid:
-                                    other_name = all_users.get(other_uid, {}).get("display_name", "Неизвестный")
-                                    def go_dm(e, u=other_uid, n=other_name): page.run_task(switch_chat, u, n)
-                                    is_active = (active_chat_id == other_uid)
-                                    bg_col = ft.Colors.BLUE_900 if is_active and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if is_active else None)
-                                    _dtc = "#FFFFFF" if is_active else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
-                                    sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(other_name[0].upper() if other_name else "?", color=_dtc)), title=ft.Text(other_name, color=_dtc), bgcolor=bg_col, on_click=go_dm))
-                    if active_chat_id and active_chat_id != "global" and (not dms_data or not any(current_uid in k and active_chat_id in k for k in (dms_data or {}).keys())):
+                        for key in dms_data.keys():
+                            peer_uid = other_uid(key, current_uid)
+                            if peer_uid:
+                                peer_name = all_users.get(peer_uid, {}).get("display_name", "Неизвестный")
+                                def go_dm(e, u=peer_uid, n=peer_name): page.run_task(switch_chat, u, n)
+                                is_active = (active_chat_id == peer_uid)
+                                bg_col = ft.Colors.BLUE_900 if is_active and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if is_active else None)
+                                _dtc = "#FFFFFF" if is_active else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
+                                sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(peer_name[0].upper() if peer_name else "?", color=_dtc)), title=ft.Text(peer_name, color=_dtc), bgcolor=bg_col, on_click=go_dm))
+                    if active_chat_id and active_chat_id != "global" and not any(other_uid(k, current_uid) == active_chat_id for k in (dms_data or {}).keys()):
                         sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(active_chat_title.value[0].upper() if active_chat_title.value else "?", color="#FFFFFF")), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
-                except Exception as ex: print("Ошибка сайдбара:", ex)
+                except Exception as ex: log.warning("load_chats_sidebar: %s", ex)
                 sidebar.update()
 
             async def switch_chat(chat_id, title):
-                nonlocal active_chat_id
+                nonlocal active_chat_id, poll_generation
+                poll_generation += 1
+                generation = poll_generation
                 active_chat_id = chat_id
                 active_chat_title.value = title
                 try: clear_menu_button.visible = (chat_id != "global")
-                except Exception: pass
+                except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
                 await load_chats_sidebar()
                 await load_verified()
-                db_path = f"{DB_URL}/messages" if chat_id == "global" else f"{DB_URL}/dms/{'_'.join(sorted([current_uid, chat_id]))}/messages"
-                page.run_task(poll_messages, chat_id, db_path)
+                db_path = messages_path(DB_URL, chat_id, current_uid)
+                page.run_task(poll_messages, chat_id, db_path, generation)
 
-            async def poll_messages(chat_id, db_path):
+            async def poll_messages(chat_id, db_path, generation=None):
                 nonlocal active_chat_id
                 while active_chat_id == chat_id and not is_maintenance:
+                    # новый чат/выход увеличили poll_generation — старый цикл выходит
+                    if generation is not None and generation != poll_generation:
+                        return
                     try:
                         if await maintenance_kick(): return
                         if not await check_session():
@@ -500,7 +542,8 @@ def main(page: ft.Page):
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
                                 chat_list.update()
-                    except Exception: pass
+                    except Exception as ex:
+                        log.warning("poll_messages(%s): %s", chat_id, ex)
                     await asyncio.sleep(2)
 
             SEND_COOLDOWN = 1.125  # кулдаун между сообщениями, секунд
@@ -518,11 +561,13 @@ def main(page: ft.Page):
                     send_in_flight = False
                     return
                 try:
-                    data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": datetime.datetime.now().isoformat()}
-                    if active_chat_id == "global": await post_req(f"{DB_URL}/messages.json", data)
-                    else: await post_req(f"{DB_URL}/dms/{'_'.join(sorted([current_uid, active_chat_id]))}/messages.json", data)
+                    data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": utc_now_iso()}
+                    await post_req(f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
                     new_message.value = ""
-                except Exception as ex: print("Send error", ex)
+                except Exception:
+                    log.exception("Не удалось отправить сообщение")
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
+                    page.snack_bar.open = True
                 send_in_flight = False
                 page.update()
             
@@ -532,11 +577,12 @@ def main(page: ft.Page):
             async def toggle_theme():
                 page.theme_mode = ft.ThemeMode.LIGHT if page.theme_mode == ft.ThemeMode.DARK else ft.ThemeMode.DARK
                 try: sidebar_container.bgcolor = "#1C2541" if page.theme_mode == ft.ThemeMode.DARK else "#F7F8FA"
-                except Exception: pass
+                except Exception as ex: log.debug("toggle_theme: сайдбар не обновлён: %s", ex)
                 page.update(); await load_chats_sidebar(); page.run_task(switch_chat, active_chat_id, active_chat_title.value)
 
             async def logout(e):
-                nonlocal active_chat_id
+                nonlocal active_chat_id, poll_generation
+                poll_generation += 1
                 active_chat_id = None; await clear_session(); show_login()
 
             async def open_requests(e):
@@ -556,22 +602,22 @@ def main(page: ft.Page):
                     async def _approve(e2, r=rid, u2=u, em2=em, ts2=ts):
                         try:
                             raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
-                            if isinstance(raw, str): parts = [p.strip() for p in raw.split(",") if p.strip()]
-                            elif isinstance(raw, dict): parts = [str(p) for p in raw.keys()]
-                            elif isinstance(raw, list): parts = [str(p) for p in raw]
-                            else: parts = []
-                            if u2 not in parts: parts.append(u2)
-                            await put_req(f"{DB_URL}/settings/verified.json", ",".join(parts))
+                            parts = parse_verified_uids(raw)
+                            if u2 not in parts: parts.add(u2)
+                            await put_req(f"{DB_URL}/settings/verified.json", ",".join(sorted(parts)))
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
                             req_dialog.open = False; page.update()
                         except Exception:
-                            pass
+                            log.exception("Не удалось подтвердить заявку %s", r)
+                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось подтвердить заявку")); page.snack_bar.open = True; page.update()
+                        await load_verified()
                     async def _reject(e2, r=rid, u2=u, em2=em, ts2=ts):
                         try:
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "rejected", "requested_at": ts2})
                             req_dialog.open = False; page.update()
                         except Exception:
-                            pass
+                            log.exception("Не удалось отклонить заявку %s", r)
+                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось отклонить заявку")); page.snack_bar.open = True; page.update()
                     rows.append(ft.Container(content=ft.Column([ft.Text(em, size=14, weight=ft.FontWeight.BOLD), ft.Text(f"uid: {u}", size=12, color="#8B9BB4")], spacing=2), border=ft.Border.all(1, "#3A4A6B" if page.theme_mode == ft.ThemeMode.DARK else "#E2E8F0"), border_radius=8, padding=8))
                     rows.append(ft.Row([ft.Button("Подтвердить", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Отклонить", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
                 def close_req(e2):
@@ -626,7 +672,8 @@ def main(page: ft.Page):
                     nonlocal current_name
                     try:
                         if name_field.value.strip():
-                            await put_req(f"{DB_URL}/users/{current_uid}.json", {"display_name": name_field.value.strip()})
+                            # PATCH, чтобы не затереть остальные поля пользователя (email и т.д.)
+                            await patch_req(f"{DB_URL}/users/{current_uid}.json", {"display_name": name_field.value.strip()})
                             current_name = name_field.value.strip()
                             session = await load_session()
                             if session: await save_session(session["token"], session["email"], session["uid"], current_name)
@@ -635,7 +682,9 @@ def main(page: ft.Page):
                             res = await post_req(f"https://identitytoolkit.googleapis.com/v1/accounts:update?key={API_KEY}", {"idToken": user_info['idToken'], "password": pass_field.value.strip()})
                             if res.status == 200: page.snack_bar = ft.SnackBar(ft.Text("Пароль обновлен!")); page.snack_bar.open = True
                             else: raise Exception((await res.json()).get("error", {}).get("message", "Ошибка пароля"))
-                    except Exception as ex: page.snack_bar = ft.SnackBar(ft.Text(f"Ошибка: {ex}")); page.snack_bar.open = True
+                    except Exception as ex:
+                        log.exception("save_settings failed")
+                        page.snack_bar = ft.SnackBar(ft.Text(f"Ошибка: {ex}")); page.snack_bar.open = True
                     settings_dialog.open = False
                     page.update()
                     await load_chats_sidebar()
@@ -655,9 +704,11 @@ def main(page: ft.Page):
                 clear_dialog.open = False
                 if not chat_id or chat_id == "global": return
                 try:
-                    await put_req(f"{DB_URL}/dms/{'_'.join(sorted([current_uid, chat_id]))}/messages.json", None)
+                    await put_req(f"{messages_path(DB_URL, chat_id, current_uid)}.json", None)
                     chat_list.controls.clear()
-                except Exception: pass
+                except Exception:
+                    log.exception("Не удалось очистить историю")
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось очистить историю. Проверьте интернет.")); page.snack_bar.open = True
                 page.update()
 
             def open_clear_dialog(e):
@@ -722,7 +773,8 @@ def main(page: ft.Page):
         try:
             if (await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()) in [1, "1"]:
                 show_maintenance(); return
-        except: pass
+        except Exception as ex:
+            log.warning("init_app: не удалось проверить режим техработ: %s", ex)
         
         session = await load_session()
         if session:
@@ -739,8 +791,9 @@ def main(page: ft.Page):
                         show_verify_screen(); return
                     build_main_layout(); return
             except Exception:
+                log.warning("init_app: не удалось обновить сессию")
                 show_login(); return
-            clear_session()
+            await clear_session()
         show_login()
 
     page.run_task(init_app)
