@@ -104,11 +104,92 @@ def utc_now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+REACTION_EMOJIS = {
+    "like": "👍",
+    "heart": "❤️",
+    "laugh": "😂",
+    "wow": "😮",
+    "sad": "😢",
+}
+
+REPLY_PREVIEW_LIMIT = 120
+
+
 def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:
     """Путь к сообщениям общего чата или личного диалога (без ``.json``)."""
     if chat_id == "global":
         return f"{db_url}/messages"
     return f"{db_url}/dms/{dm_chat_key(current_uid, chat_id or '')}/messages"
+
+
+def parse_messages(data: Any) -> list[dict[str, Any]]:
+    """Превращает снимок RTDB в список сообщений с полем ``_id``.
+
+    Сообщения сортируются по времени; элементы без текста (например,
+    случайно попавшие в ветку служебные поля) отбрасываются.
+    """
+    if not isinstance(data, dict) or "text" in data:
+        return []
+    messages: list[dict[str, Any]] = []
+    for message_id, raw in data.items():
+        if isinstance(raw, dict) and "text" in raw:
+            message = dict(raw)
+            message["_id"] = str(message_id)
+            messages.append(message)
+    messages.sort(key=lambda item: (str(item.get("timestamp") or ""), str(item.get("_id") or "")))
+    return messages
+
+
+def normalize_reactions(raw: Any) -> dict[str, list[str]]:
+    """Оставляет только известные реакции и uid'ы, поставившие их."""
+    if not isinstance(raw, dict):
+        return {}
+    result: dict[str, list[str]] = {}
+    for name, users in raw.items():
+        if name not in REACTION_EMOJIS or not isinstance(users, dict):
+            continue
+        uids = sorted(str(uid) for uid, value in users.items() if value is True or value == 1)
+        if uids:
+            result[name] = uids
+    return result
+
+
+def reply_preview(text: Any, limit: int = REPLY_PREVIEW_LIMIT) -> str:
+    """Короткий однострочный фрагмент текста для превью ответа."""
+    value = " ".join(str(text or "").split())
+    if limit <= 0:
+        return ""
+    if len(value) > limit:
+        return value[: max(0, limit - 1)].rstrip() + "…"
+    return value
+
+
+def make_reply_payload(message_id: str, user: str, text: Any) -> dict[str, str]:
+    """Данные цитаты, которые сохраняются внутри сообщения-ответа."""
+    return {
+        "id": str(message_id or "")[:200],
+        "user": " ".join(str(user or "").split())[:60],
+        "text": reply_preview(text),
+    }
+
+
+def normalize_reply(raw: Any) -> dict[str, str] | None:
+    """Проверяет и нормализует сохранённую цитату сообщения."""
+    if not isinstance(raw, dict):
+        return None
+    text = reply_preview(raw.get("text"))
+    if not text:
+        return None
+    return {
+        "id": str(raw.get("id") or "")[:200],
+        "user": " ".join(str(raw.get("user") or "").split())[:60],
+        "text": text,
+    }
+
+
+def message_reaction_path(db_path: str, message_id: str, reaction: str, uid: str) -> str:
+    """URL листа реакции (``<emoji-uid> : true``) без ``.json``."""
+    return f"{db_path}/{message_id}/reactions/{reaction}/{uid}"
 
 
 # Время жизни админ-сессии. Правила Firebase разрешают только окно до 10 минут.

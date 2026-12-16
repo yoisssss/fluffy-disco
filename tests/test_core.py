@@ -9,14 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
     ADMIN_SESSION_TTL_MS,
+    REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
     is_temp_email,
     is_valid_email,
+    make_reply_payload,
+    message_reaction_path,
     messages_path,
     normalize_email,
+    normalize_reactions,
+    normalize_reply,
     other_uid,
+    parse_messages,
     parse_verified_uids,
+    reply_preview,
     sha256_hex,
     utc_now_iso,
     utc_now_ms,
@@ -91,6 +98,55 @@ def test_messages_path():
     assert messages_path(DB, "global", "me") == f"{DB}/messages"
     assert messages_path(DB, "other", "me") == f"{DB}/dms/me_other/messages"
     assert messages_path(DB, "me", "other") == f"{DB}/dms/me_other/messages"
+
+
+def test_parse_messages_adds_ids_and_sorts():
+    data = {
+        "b": {"text": "second", "timestamp": "2026-01-01T00:00:02+00:00", "user": "B"},
+        "a": {"text": "first", "timestamp": "2026-01-01T00:00:01+00:00", "user": "A"},
+        "bad": {"timestamp": "2026-01-01T00:00:03+00:00"},
+        "noise": "str",
+    }
+    messages = parse_messages(data)
+    assert [m["_id"] for m in messages] == ["a", "b"]
+    assert messages[0]["text"] == "first"
+    assert messages[1]["user"] == "B"
+
+
+@pytest.mark.parametrize("raw", [None, [], "text", {"text": "single message"}])
+def test_parse_messages_ignores_invalid_snapshots(raw):
+    assert parse_messages(raw) == []
+
+
+def test_normalize_reactions_filters_unknown_and_false():
+    raw = {
+        "like": {"u1": True, "u2": False, "u3": 1},
+        "heart": {"u1": True},
+        "unknown": {"u1": True},
+        "bad": "x",
+        "wow": {"u4": "yes"},
+    }
+    assert normalize_reactions(raw) == {"like": ["u1", "u3"], "heart": ["u1"]}
+    assert set(REACTION_EMOJIS) == {"like", "heart", "laugh", "wow", "sad"}
+
+
+def test_reply_helpers_preview_and_normalize():
+    assert reply_preview("  hello \n world  ") == "hello world"
+    assert reply_preview("abcdef", limit=4) == "abc…"
+    assert reply_preview("text", limit=0) == ""
+
+    payload = make_reply_payload("m1", " Alice  Smith ", "x" * 500)
+    assert payload["id"] == "m1"
+    assert payload["user"] == "Alice Smith"
+    assert len(payload["text"]) == 120
+    assert payload["text"].endswith("…")
+    assert normalize_reply(payload) == payload
+    assert normalize_reply({"text": "   "}) is None
+    assert normalize_reply("not-a-dict") is None
+
+
+def test_message_reaction_path():
+    assert message_reaction_path(f"{DB}/messages", "m1", "like", "u1") == f"{DB}/messages/m1/reactions/like/u1"
 
 
 @pytest.mark.parametrize(

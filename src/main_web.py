@@ -12,12 +12,18 @@ import time
 from pyodide.http import pyfetch
 
 from aiva_core import (
+    REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
     is_temp_email,
     is_valid_email,
+    make_reply_payload,
+    message_reaction_path,
     messages_path,
     normalize_email,
+    normalize_reactions,
+    normalize_reply,
+    parse_messages,
     parse_verified_uids,
     utc_now_iso,
     with_auth_param,
@@ -748,6 +754,57 @@ def main(page: ft.Page):
             new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
 
+            reply_target = None
+            reply_text = ft.Text("", size=13, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            reply_bar = ft.Container(
+                content=ft.Row([
+                    ft.Icon(ft.Icons.REPLY, size=16),
+                    ft.Container(content=reply_text, expand=True),
+                    ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, tooltip="Отменить ответ", on_click=lambda e: clear_reply()),
+                ], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                visible=False,
+                padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+            )
+
+            def clear_reply(e=None):
+                nonlocal reply_target
+                reply_target = None
+                reply_text.value = ""
+                reply_bar.visible = False
+                page.update()
+
+            def start_reply(message_id, user, text):
+                nonlocal reply_target
+                if not message_id:
+                    return
+                reply_target = make_reply_payload(message_id, user, text)
+                reply_text.value = f"Ответ для {reply_target['user']}: {reply_target['text']}"
+                reply_bar.visible = True
+                page.update()
+
+            async def toggle_reaction(message_id, reaction, data):
+                if not message_id or reaction not in REACTION_EMOJIS:
+                    return
+                if await maintenance_kick():
+                    return
+                current = normalize_reactions((data or {}).get("reactions"))
+                url = message_reaction_path(
+                    messages_path(DB_URL, active_chat_id, current_uid),
+                    message_id, reaction, current_uid,
+                ) + ".json"
+                try:
+                    if current_uid in current.get(reaction, []):
+                        res = await delete_req(url)
+                    else:
+                        res = await put_req(url, True)
+                    if res.status not in (200, 204):
+                        raise Exception(f"HTTP {res.status}")
+                except Exception:
+                    log.exception("Не удалось изменить реакцию")
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось поставить реакцию. Проверьте интернет."))
+                    page.snack_bar.open = True
+                    page.update()
+
             def create_bubble(data, users_map=None):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
@@ -758,13 +815,56 @@ def main(page: ft.Page):
                 nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
                 if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
                 nick_wrap = ft.Row(nick_controls, spacing=3, tight=True)
+                msg_id = data.get('_id', '')
+                reactions = normalize_reactions(data.get('reactions'))
+                reply = normalize_reply(data.get('reply_to'))
+                content_controls = [nick_wrap]
+                if reply:
+                    content_controls.append(ft.Container(
+                        content=ft.Text(
+                            f"↪ {reply['user'] or 'Сообщение'}: {reply['text']}",
+                            size=12, color=txt_color, italic=True, no_wrap=False,
+                        ),
+                        border=ft.Border.only(left=ft.BorderSide(2, txt_color)),
+                        padding=ft.Padding.only(left=6, top=2, bottom=2),
+                    ))
+                content_controls.append(ft.Text(data.get('text', ''), size=16, color=txt_color, no_wrap=False))
+                content_controls.append(ft.Row([
+                    ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
+                    ft.IconButton(
+                        icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
+                        on_click=lambda e, mid=msg_id, u=nick, t=data.get('text', ''): start_reply(mid, u, t),
+                    ),
+                    ft.PopupMenuButton(
+                        icon=ft.Icons.ADD_REACTION, icon_size=16, tooltip="Реакция",
+                        items=[
+                            ft.PopupMenuItem(
+                                content=ft.Text(f"{emoji} {name}"),
+                                on_click=lambda e, mid=msg_id, r=name, m=data: page.run_task(toggle_reaction, mid, r, m),
+                            )
+                            for name, emoji in REACTION_EMOJIS.items()
+                        ],
+                    ),
+                ], spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+                if reactions:
+                    chips = []
+                    for name, uids in reactions.items():
+                        emoji = REACTION_EMOJIS.get(name)
+                        if not emoji:
+                            continue
+                        mine = current_uid in uids
+                        chips.append(ft.Container(
+                            content=ft.Text(f"{emoji} {len(uids)}", size=12, color=txt_color),
+                            bgcolor=ft.Colors.with_opacity(0.28 if mine else 0.12, txt_color),
+                            border_radius=12,
+                            padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                            on_click=lambda e, mid=msg_id, r=name, m=data: page.run_task(toggle_reaction, mid, r, m),
+                        ))
+                    content_controls.append(ft.Row(chips, wrap=True, spacing=4, run_spacing=4))
                 bubble = ft.Container(
-                    content=ft.Column([
-                        nick_wrap,
-                        ft.Text(data.get('text', ''), size=16, color=txt_color),
-                        ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
-                    ], spacing=2, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
+                    content=ft.Column(content_controls, spacing=2, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
                     bgcolor=bg, border=border, border_radius=15, padding=10,
+                    max_width=520,
                 )
                 return ft.Row([bubble], alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START)
 
@@ -825,12 +925,15 @@ def main(page: ft.Page):
                         sidebar.update()
 
             async def switch_chat(chat_id, title):
-                nonlocal active_chat_id, poll_generation
+                nonlocal active_chat_id, poll_generation, reply_target
                 close_sidebar_if_mobile()
                 poll_generation += 1
                 generation = poll_generation
                 active_chat_id = chat_id
                 active_chat_title.value = title
+                reply_target = None
+                reply_text.value = ""
+                reply_bar.visible = False
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -842,6 +945,7 @@ def main(page: ft.Page):
             async def poll_messages(chat_id, db_path, generation=None):
                 nonlocal active_chat_id
                 polls_count = 0
+                last_messages_sig = None
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
@@ -854,16 +958,27 @@ def main(page: ft.Page):
                         try: users_map = await (await get_req(f"{DB_URL}/users.json")).json() or {}
                         except Exception: users_map = {}
                         data = await (await get_req(f"{db_path}.json")).json()
-                        if data and isinstance(data, dict) and "text" not in data:
+                        valid_msgs = parse_messages(data)
+                        messages_sig = tuple(
+                            (
+                                m.get('_id'), m.get('uid'), m.get('user'),
+                                (users_map.get(m.get('uid')) or {}).get('display_name'),
+                                m.get('text'), m.get('timestamp'),
+                                tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
+                                normalize_reply(m.get('reply_to')),
+                            )
+                            for m in valid_msgs
+                        )
+                        if messages_sig != last_messages_sig:
+                            last_messages_sig = messages_sig
                             chat_list.controls.clear()
-                            for msg in sorted(data.values(), key=lambda x: x.get('timestamp', '')):
-                                if isinstance(msg, dict) and "text" in msg: chat_list.controls.append(create_bubble(msg, users_map))
-                            if chat_list.page: chat_list.update()
-                        else:
-                            if chat_list.page and not chat_list.controls:
+                            if valid_msgs:
+                                for msg in valid_msgs:
+                                    chat_list.controls.append(create_bubble(msg, users_map))
+                            else:
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
-                                chat_list.update()
+                            if chat_list.page: chat_list.update()
                         if polls_count % 5 == 0 and generation == poll_generation:
                             await load_chats_sidebar()
                     except Exception as ex:
@@ -875,7 +990,7 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight
+                nonlocal send_next_allowed, send_in_flight, reply_target
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
                 if not new_message.value.strip(): return
@@ -886,8 +1001,13 @@ def main(page: ft.Page):
                     return
                 try:
                     data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": utc_now_iso()}
+                    if reply_target:
+                        data["reply_to"] = dict(reply_target)
                     await post_req(f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
                     new_message.value = ""
+                    reply_target = None
+                    reply_text.value = ""
+                    reply_bar.visible = False
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
@@ -1231,7 +1351,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
                 chat_list,
-                ft.Container(content=ft.Row([new_message, send_button]), padding=10)
+                ft.Container(content=ft.Column([reply_bar, ft.Row([new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 
