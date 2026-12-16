@@ -10,6 +10,35 @@ Android-сборка APK остаётся без изменений (`.github/wo
 файл `aiva-ios-unsigned.ipa` или подписанный `.ipa`, если в репозитории настроены
 секреты подписи Apple.
 
+Кроме того, последний собранный `.ipa` автоматически публикуется в GitHub Release
+с тегом `ios-latest` (помечен как prerelease, чтобы не перехватывать
+`/releases/latest` у Android APK). Постоянная прямая ссылка для друга:
+
+```
+https://github.com/LevMinecraft/fluffy-disco/releases/download/ios-latest/aiva-ios.ipa
+```
+
+Каждый push в `main` перезаписывает файл `aiva-ios.ipa` в этом релизе, так что
+ссылка всегда ведёт на самую свежую сборку.
+
+### Как установить через AltStore (iPhone у друга)
+
+AltStore сам подписывает приложение через Apple ID, поэтому тип сертификата не
+важен — подойдёт бесплатный Apple ID (подпись на 7 дней, обновляется через
+AltStore/AltServer) или платный Apple Developer (дольше).
+
+1. Друг открывает ссылку выше в Safari на iPhone и сохраняет `aiva-ios.ipa` в
+   «Файлы».
+2. Открывает AltStore → **My Apps** → **+** и выбирает сохранённый
+   `aiva-ios.ipa`.
+3. Если AltStore просит подключение к AltServer — запустить AltServer на ПК в
+   той же сети (или подключить iPhone кабелем) и повторить установку.
+4. При первом запуске: **Настройки → Основные → VPN и управление устройством**
+   → доверять профилю разработчика.
+
+Подпись обновляется в AltStore (вручную или через AltServer по Wi‑Fi), пока
+подключение к Apple ID активно.
+
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
   `beta-0.2.5` → `0.2.5`.
 - Номер сборки (build number) — номер запуска GitHub Actions.
@@ -74,6 +103,7 @@ gh secret set IOS_TEAM_ID
    (App Store Connect для TestFlight/App Store или Ad Hoc для `release-testing`).
 5. Добавить секреты выше и запустить workflow (или сделать push в `main`).
 
-Готовый `.ipa` появится в артефакте `aiva-ios-ipa`. Для TestFlight его можно
-загрузить через приложение **Transporter** на macOS или позже добавить
-автоматическую загрузку в App Store Connect по API-ключу.
+Готовый `.ipa` появится в артефакте `aiva-ios-ipa` и в релизе `ios-latest`
+(файл `aiva-ios.ipa`). Для TestFlight его можно загрузить через приложение
+**Transporter** на macOS или позже добавить автоматическую загрузку в
+App Store Connect по API-ключу.

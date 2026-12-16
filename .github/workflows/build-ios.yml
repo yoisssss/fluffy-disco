@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write # публикация IPA в GitHub Release
 
 jobs:
   test:
@@ -56,7 +56,7 @@ jobs:
           if version.count('.') == 1:
               version += '.0'
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
-              f.write(f'ios_version={version}\n')
+              f.write(f'ios_version={version}\nraw_version={raw}\n')
           print('iOS CFBundleShortVersionString:', version)
           PY
 
@@ -181,3 +181,41 @@ jobs:
           path: build/ipa/*.ipa
           if-no-files-found: error
           retention-days: 30
+
+      # Плавающий релиз ios-latest с постоянной ссылкой на последний IPA.
+      # Помечен prerelease, чтобы не перехватывать /releases/latest у Android APK.
+      - name: Publish IPA to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS_CF_VERSION: ${{ steps.version.outputs.ios_version }}
+          RAW_VERSION: ${{ steps.version.outputs.raw_version }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, shutil
+          ipa_dir = pathlib.Path("build/ipa")
+          files = sorted(ipa_dir.glob("*.ipa"))
+          if not files:
+              raise SystemExit("No .ipa file in build/ipa")
+          target = ipa_dir / "aiva-ios.ipa"
+          src = next((f for f in files if f.name == target.name), files[0])
+          if src != target:
+              shutil.copyfile(src, target)
+          print(f"Release asset: {target} ({target.stat().st_size} bytes) from {src.name}")
+          PY
+          if [ "$SIGNED" = "true" ]; then
+            SIGN_DESC="подписанный IPA"
+          else
+            SIGN_DESC="неподписанный IPA — подписывается на iPhone через AltStore/Sideloadly"
+          fi
+          NOTES=$(printf 'Автоматическая сборка Aiva для iOS.\n- Версия: %s (CFBundleShortVersionString %s)\n- Номер сборки: %s\n- Коммит: %s\n- Подпись: %s\n- Постоянная ссылка: https://github.com/LevMinecraft/fluffy-disco/releases/download/ios-latest/aiva-ios.ipa' "$RAW_VERSION" "$IOS_CF_VERSION" "$RUN_NUMBER" "$COMMIT_SHA" "$SIGN_DESC")
+          if gh release view ios-latest >/dev/null 2>&1; then
+            gh release edit ios-latest --title "Aiva iOS — последняя сборка" --notes "$NOTES" --prerelease --latest=false
+          else
+            gh release create ios-latest --title "Aiva iOS — последняя сборка" --notes "$NOTES" --prerelease --latest=false --target "$COMMIT_SHA"
+          fi
+          gh release upload ios-latest build/ipa/aiva-ios.ipa --clobber
