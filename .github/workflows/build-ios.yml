@@ -1,0 +1,183 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dev dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Compile check
+        run: python -m compileall -q src
+      - name: Lint
+        run: ruff check src tests
+      - name: Unit tests
+        run: pytest -q
+
+  build:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Flet
+        run: |
+          python -m pip install --upgrade pip
+          pip install "flet[all]" pyrebase4 cryptography pycryptodome
+
+      - name: Read iOS version
+        id: version
+        run: |
+          python3 - <<'PY'
+          import os, re
+          text = open('pyproject.toml', encoding='utf-8').read()
+          m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+          raw = m.group(1) if m else '1.0.0'
+          num = re.search(r'\d+(?:\.\d+){1,2}', raw)
+          version = num.group(0) if num else '1.0.0'
+          if version.count('.') == 1:
+              version += '.0'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as f:
+              f.write(f'ios_version={version}\n')
+          print('iOS CFBundleShortVersionString:', version)
+          PY
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          IOS_SIGNING_CERTIFICATE_B64: ${{ secrets.IOS_SIGNING_CERTIFICATE_B64 }}
+          IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [ -n "$IOS_SIGNING_CERTIFICATE_B64" ] && [ -n "$IOS_PROVISIONING_PROFILE_B64" ] && [ -n "$IOS_TEAM_ID" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "iOS signing secrets found: building signed IPA"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "iOS signing secrets not configured: building unsigned IPA artifact"
+          fi
+
+      - name: Install iOS signing certificate and profile
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          IOS_SIGNING_CERTIFICATE_B64: ${{ secrets.IOS_SIGNING_CERTIFICATE_B64 }}
+          IOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/ios_distribution.p12"
+          PROFILE_PATH="$RUNNER_TEMP/ios_profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
+          CERT_PATH="$CERT_PATH" python3 -c "import base64, os; open(os.environ['CERT_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_SIGNING_CERTIFICATE_B64']))"
+          PROFILE_PATH="$PROFILE_PATH" python3 -c "import base64, os; open(os.environ['PROFILE_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_PROVISIONING_PROFILE_B64']))"
+          security create-keychain -p "" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "" "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$IOS_SIGNING_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          UUID=$(security cms -D -i "$PROFILE_PATH" | /usr/libexec/PlistBuddy -c "Print :UUID" /dev/stdin)
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          echo "IOS_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+
+      - name: Build signed iOS IPA
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD }}
+          IOS_SIGNING_CERTIFICATE: ${{ secrets.IOS_SIGNING_CERTIFICATE }}
+        run: |
+          set -euo pipefail
+          EXPORT_METHOD="${IOS_EXPORT_METHOD:-app-store-connect}"
+          CERTIFICATE="${IOS_SIGNING_CERTIFICATE:-Apple Distribution}"
+          for i in 1 2 3; do
+            flet build ipa --yes \
+              --bundle-id com.yoisss.messenger \
+              --build-number "${{ github.run_number }}" \
+              --build-version "${{ steps.version.outputs.ios_version }}" \
+              --ios-team-id "$IOS_TEAM_ID" \
+              --ios-export-method "$EXPORT_METHOD" \
+              --ios-signing-certificate "$CERTIFICATE" \
+              --ios-provisioning-profile "$IOS_PROFILE_UUID" && break
+            echo "Attempt $i failed - waiting 60 seconds before retry"
+            sleep 60
+            if [ "$i" = "3" ]; then exit 1; fi
+          done
+
+      - name: Build unsigned iOS archive
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          set -euo pipefail
+          flet build ipa --yes \
+            --bundle-id com.yoisss.messenger \
+            --build-number "${{ github.run_number }}" \
+            --build-version "${{ steps.version.outputs.ios_version }}"
+
+      - name: Package unsigned IPA
+        if: steps.signing.outputs.signed != 'true'
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil, subprocess, tempfile
+          roots = [pathlib.Path("build/ipa"), pathlib.Path("build/ios/archive")]
+          archive = None
+          for root in roots:
+              if root.exists():
+                  found = sorted(root.rglob("*.xcarchive"))
+                  if found:
+                      archive = found[0]
+                      break
+          if archive is None:
+              raise SystemExit("xcarchive not found")
+          apps_dir = archive / "Products" / "Applications"
+          app = next(iter(sorted(apps_dir.glob("*.app"))), None)
+          if app is None:
+              raise SystemExit(f"app bundle not found in {apps_dir}")
+          out_dir = pathlib.Path("build/ipa")
+          out_dir.mkdir(parents=True, exist_ok=True)
+          ipa = out_dir / "aiva-ios-unsigned.ipa"
+          if ipa.exists():
+              ipa.unlink()
+          with tempfile.TemporaryDirectory() as td:
+              payload = pathlib.Path(td) / "Payload"
+              payload.mkdir()
+              shutil.copytree(app, payload / app.name, symlinks=True)
+              subprocess.run(
+                  ["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", "Payload", str(ipa.resolve())],
+                  cwd=td, check=True,
+              )
+          print(f"Created {ipa} ({ipa.stat().st_size} bytes) from {app}")
+          PY
+
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          ls -lh build/ipa
+          test -n "$(find build/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aiva-ios-ipa
+          path: build/ipa/*.ipa
+          if-no-files-found: error
+          retention-days: 30

@@ -2,7 +2,6 @@
 name = "messenger"
 version = "beta-0.2.5"
 dependencies = [
-    "flet-apk-installer",
     "flet",
     "pyrebase4",
     "cryptography",
@@ -19,6 +18,10 @@ module = "main"
 [tool.flet.android]
 bundle_id = "com.yoisss.messenger"
 adaptive_icon_background = "#000000"
+dependencies = ["flet-apk-installer"]
+
+[tool.flet.ios]
+bundle_id = "com.yoisss.messenger"
 
 [tool.flet.android.boot_screen.flet]
 theme_mode = "dark"

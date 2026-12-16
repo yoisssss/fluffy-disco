@@ -301,8 +301,12 @@ def main(page: ft.Page):
         except Exception:
             pass
 
+    def is_ios():
+        platform = page.platform
+        return platform == ft.PagePlatform.IOS or str(platform).lower() in ("ios", "pageplatform.ios")
+
     apk_installer = None
-    if FletApkInstaller is not None:
+    if FletApkInstaller is not None and not is_ios():
         try:
             apk_installer = FletApkInstaller()
             page.overlay.append(apk_installer)
@@ -409,16 +413,25 @@ def main(page: ft.Page):
             update_dialog.open = False
             page.update()
             page.run_task(download_update)
-        update_dialog = ft.AlertDialog(
-            title=ft.Text("Доступно обновление"),
-            content=ft.Text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Установить новую версию приложения?"),
-            actions=[ft.Button("Установить", on_click=start_download, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Позже", on_click=later)],
-        )
+        if is_ios():
+            update_dialog = ft.AlertDialog(
+                title=ft.Text("Доступно обновление"),
+                content=ft.Text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Обновите приложение через App Store или TestFlight."),
+                actions=[ft.TextButton("Понятно", on_click=later)],
+            )
+        else:
+            update_dialog = ft.AlertDialog(
+                title=ft.Text("Доступно обновление"),
+                content=ft.Text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Установить новую версию приложения?"),
+                actions=[ft.Button("Установить", on_click=start_download, bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Позже", on_click=later)],
+            )
         page.overlay.append(update_dialog)
         update_dialog.open = True
         page.update()
 
     async def download_update():
+        if is_ios():
+            return
         dl_cancel = {"v": False}
         dl_pb = ft.ProgressBar(width=240)
         dl_pct = ft.Text("Подготовка…", size=13)
