@@ -8,6 +8,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
+    ADMIN_SESSION_TTL_MS,
+    admin_session_payload,
     dm_chat_key,
     is_temp_email,
     is_valid_email,
@@ -15,8 +17,11 @@ from aiva_core import (  # noqa: E402
     normalize_email,
     other_uid,
     parse_verified_uids,
+    sha256_hex,
     utc_now_iso,
+    utc_now_ms,
     version_tuple,
+    with_auth_param,
 )
 
 DB = "https://example.firebaseio.com"
@@ -118,3 +123,34 @@ def test_email_normalization_and_temp_domains():
     assert is_temp_email("user@MAILINATOR.COM") is True
     assert is_temp_email("user@example.com") is False
     assert is_temp_email("not-an-email") is False
+
+
+def test_sha256_hex_known_vector():
+    # SHA-256("abc") — стандартный тестовый вектор.
+    assert sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    assert sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+
+def test_admin_session_payload_uses_hash_and_ttl():
+    payload = admin_session_payload("secret", now_ms=1_000_000)
+    assert payload["key_hash"] == sha256_hex("secret")
+    assert payload["expires_at"] == 1_000_000 + ADMIN_SESSION_TTL_MS
+    assert ADMIN_SESSION_TTL_MS == 10 * 60 * 1000
+
+
+def test_utc_now_ms_is_reasonable():
+    value = utc_now_ms()
+    assert isinstance(value, int)
+    assert value > 1_700_000_000_000  # позже 2023 года
+
+
+def test_with_auth_param_preserves_query_and_encodes_token():
+    assert with_auth_param(DB + "/messages.json", None) == DB + "/messages.json"
+    assert with_auth_param(DB + "/messages.json", "") == DB + "/messages.json"
+
+    url = with_auth_param(DB + "/messages.json?print=silent", "a+b/c=")
+    assert url.startswith(DB + "/messages.json?")
+    assert "print=silent" in url
+    assert "auth=a%2Bb%2Fc%3D" in url
+    # Повторный вызов не должен добавлять второй auth.
+    assert with_auth_param(url, "next").count("auth=") == 1

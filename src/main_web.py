@@ -8,16 +8,19 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from pyodide.http import pyfetch
 
 from aiva_core import (
+    admin_session_payload,
+    dm_chat_key,
     is_temp_email,
     is_valid_email,
     messages_path,
     normalize_email,
-    other_uid,
     parse_verified_uids,
     utc_now_iso,
+    with_auth_param,
 )
 
 log = logging.getLogger("aiva")
@@ -99,6 +102,12 @@ def main(page: ft.Page):
     poll_generation = 0
     verified_uids = set()
     admin_uid = ""
+    # Админ-сессия живёт только в памяти: ключ и сессия не сохраняются в браузере.
+    admin_session_until = 0.0
+    admin_session_uid = ""
+
+    def is_admin_account():
+        return bool(admin_uid and current_uid and current_uid == admin_uid)
 
     SESSION_KEY = "flet_messenger_session"
 
@@ -135,25 +144,82 @@ def main(page: ft.Page):
             try: await js.aivaIdbDel(SESSION_KEY)
             except Exception as ex: log.warning("clear_session: ошибка удаления IndexedDB: %s", ex)
 
-    async def post_req(url, data):
-        if is_maintenance: raise Exception("Технические работы")
-        res = await pyfetch(url, method="POST", headers={"Content-Type": "application/json"}, body=json.dumps(data))
+    def reset_auth_state():
+        nonlocal user_info, current_email, current_uid, current_name, admin_uid, admin_session_until, admin_session_uid
+        user_info = None
+        current_email = ""
+        current_uid = ""
+        current_name = ""
+        admin_uid = ""
+        admin_session_until = 0.0
+        admin_session_uid = ""
+        verified_uids.clear()
+
+    async def _refresh_tokens_async():
+        refresh_token = (user_info or {}).get("refreshToken")
+        if not refresh_token:
+            return False
+        try:
+            r = await pyfetch(
+                f"https://securetoken.googleapis.com/v1/token?key={API_KEY}",
+                method="POST",
+                headers={"Content-Type": "application/json"},
+                body=json.dumps({"grant_type": "refresh_token", "refresh_token": refresh_token}),
+            )
+            if r.status != 200 or not user_info:
+                return False
+            data = await r.json()
+            user_info["idToken"] = data["id_token"]
+            if data.get("refresh_token"):
+                user_info["refreshToken"] = data["refresh_token"]
+                try:
+                    session = await load_session()
+                    if session:
+                        await save_session(
+                            data["refresh_token"],
+                            session.get("email", current_email),
+                            session.get("uid", current_uid),
+                            session.get("name", current_name),
+                        )
+                except Exception as ex:
+                    log.debug("refresh token: сессия не сохранена: %s", ex)
+            return True
+        except Exception as ex:
+            log.debug("refresh token: %s", ex)
+            return False
+
+    async def _send_request(method, url, data=None):
+        kwargs = {"method": method}
+        if method in ("POST", "PUT", "PATCH"):
+            kwargs["headers"] = {"Content-Type": "application/json"}
+            kwargs["body"] = json.dumps(data)
+        return await pyfetch(url, **kwargs)
+
+    async def _request(method, url, data=None):
+        if is_maintenance and not is_admin_account():
+            raise Exception("Технические работы")
+        # Токен добавляем только к запросам Realtime Database, не к Google Identity Toolkit.
+        if not url.startswith(DB_URL):
+            return await _send_request(method, url, data)
+        res = await _send_request(method, with_auth_param(url, (user_info or {}).get("idToken")), data)
+        if res.status == 401 and await _refresh_tokens_async():
+            res = await _send_request(method, with_auth_param(url, (user_info or {}).get("idToken")), data)
         return res
+
+    async def post_req(url, data):
+        return await _request("POST", url, data)
 
     async def get_req(url):
-        if is_maintenance: raise Exception("Технические работы")
-        res = await pyfetch(url, method="GET")
-        return res
+        return await _request("GET", url)
 
     async def put_req(url, data):
-        if is_maintenance: raise Exception("Технические работы")
-        res = await pyfetch(url, method="PUT", headers={"Content-Type": "application/json"}, body=json.dumps(data))
-        return res
+        return await _request("PUT", url, data)
 
     async def patch_req(url, data):
-        if is_maintenance: raise Exception("Технические работы")
-        res = await pyfetch(url, method="PATCH", headers={"Content-Type": "application/json"}, body=json.dumps(data))
-        return res
+        return await _request("PATCH", url, data)
+
+    async def delete_req(url):
+        return await _request("DELETE", url)
 
     async def check_email_real(email):
         # проверка перед регистрацией: корректный ли адрес и принимает ли домен письма
@@ -246,6 +312,7 @@ def main(page: ft.Page):
             nonlocal active_chat_id, poll_generation
             poll_generation += 1
             active_chat_id = None
+            await end_admin_session()
             await clear_session()
             show_login()
 
@@ -261,7 +328,12 @@ def main(page: ft.Page):
         poll_generation += 1
         is_maintenance = True; active_chat_id = None
         page.clean(); page.padding = 10
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("🛠️", size=80), ft.Text("Технические работы.", size=28, weight=ft.FontWeight.BOLD), ft.Text("Скоро все починим!", size=20)], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        page.add(ft.SafeArea(ft.Container(content=ft.Column([
+            ft.Text("🛠️", size=80),
+            ft.Text("Технические работы.", size=28, weight=ft.FontWeight.BOLD),
+            ft.Text("Скоро все починим!", size=20),
+            ft.TextButton("Вход для администратора", on_click=lambda e: show_login()),
+        ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
         page.update()
         if not maintenance_watch_running:
             maintenance_watch_running = True
@@ -287,23 +359,31 @@ def main(page: ft.Page):
         finally:
             maintenance_watch_running = False
 
-    async def maintenance_kick():
-        nonlocal is_maintenance, active_chat_id, poll_generation
+    async def maintenance_enabled():
         try:
-            flag = await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()
+            return (await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()) in [1, "1"]
         except Exception:
             return False
-        if flag in [1, "1"]:
-            poll_generation += 1
-            is_maintenance = True; active_chat_id = None
-            await clear_session()
-            show_maintenance()
-            return True
-        return False
+
+    async def maintenance_kick():
+        nonlocal is_maintenance, active_chat_id, poll_generation
+        if not await maintenance_enabled():
+            return False
+        if is_admin_account():
+            return False
+        poll_generation += 1
+        is_maintenance = True; active_chat_id = None
+        await clear_session()
+        reset_auth_state()
+        show_maintenance()
+        return True
 
     async def load_verified():
         try:
-            raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
+            _res = await get_req(f"{DB_URL}/settings/verified.json")
+            if _res.status != 200:
+                return
+            raw = await _res.json()
         except Exception:
             return
         verified_uids.clear()
@@ -312,21 +392,120 @@ def main(page: ft.Page):
     async def load_admin_uid():
         nonlocal admin_uid
         try:
-            _au = await (await get_req(f"{DB_URL}/settings/admin_uid.json")).json()
+            _res = await get_req(f"{DB_URL}/settings/admin_uid.json")
+            _au = await _res.json() if _res.status == 200 else ""
             admin_uid = str(_au or "")
         except Exception:
             admin_uid = ""
 
     async def is_admin_approved():
         try:
-            raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
+            _res = await get_req(f"{DB_URL}/settings/verified.json")
+            if _res.status != 200:
+                return False
+            raw = await _res.json()
         except Exception:
             return False
         return current_uid in parse_verified_uids(raw)
 
+    def is_admin_session_active():
+        return bool(
+            admin_uid
+            and current_uid
+            and admin_uid == current_uid
+            and admin_session_uid == current_uid
+            and admin_session_until > time.time()
+        )
+
+    async def create_admin_session(key):
+        nonlocal admin_session_until, admin_session_uid
+        key = (key or "").strip()
+        if not key:
+            raise Exception("Введите админ-ключ")
+        if not admin_uid or current_uid != admin_uid:
+            raise Exception("Только администратор может открыть админ-режим")
+        payload = admin_session_payload(key)
+        res = await put_req(f"{DB_URL}/admin_sessions/{current_uid}.json", payload)
+        if res.status != 200:
+            detail = ""
+            try:
+                detail = str((await res.json()).get("error") or "")
+            except Exception:
+                detail = ""
+            if res.status in (401, 403):
+                raise Exception("Неверный админ-ключ или нет прав")
+            raise Exception(f"Не удалось открыть админ-сессию: {detail or res.status}")
+        admin_session_until = payload["expires_at"] / 1000.0
+        admin_session_uid = current_uid
+
+    async def end_admin_session():
+        nonlocal admin_session_until, admin_session_uid
+        uid = current_uid
+        admin_session_until = 0.0
+        admin_session_uid = ""
+        if uid:
+            try:
+                await delete_req(f"{DB_URL}/admin_sessions/{uid}.json")
+            except Exception as ex:
+                log.debug("end_admin_session: %s", ex)
+
+    async def ask_admin_key(reason=None):
+        if is_admin_session_active():
+            return True
+        loop = asyncio.get_running_loop()
+        fut = loop.create_future()
+        key_field = ft.TextField(label="Админ-ключ", password=True, can_reveal_password=True)
+        err_text = ft.Text("", color=ft.Colors.RED_400, size=12, visible=False)
+
+        def close(result):
+            try:
+                dlg.open = False
+                if dlg in page.overlay:
+                    page.overlay.remove(dlg)
+                page.update()
+            except Exception:
+                pass
+            if not fut.done():
+                fut.set_result(result)
+
+        async def submit(e):
+            try:
+                await create_admin_session(key_field.value)
+            except Exception as ex:
+                err_text.value = str(ex)
+                err_text.visible = True
+                try:
+                    page.update()
+                except Exception:
+                    pass
+                return
+            close(True)
+
+        def cancel(e):
+            close(False)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Админ-доступ"),
+            content=ft.Column([
+                ft.Text(reason or "Введите админ-ключ. Он не сохраняется на устройстве.", size=14),
+                key_field,
+                err_text,
+            ], tight=True),
+            actions=[
+                ft.TextButton("Отмена", on_click=cancel),
+                ft.Button("Открыть", on_click=lambda e: page.run_task(submit, e)),
+            ],
+        )
+        key_field.on_submit = lambda e: page.run_task(submit, e)
+        page.overlay.append(dlg)
+        dlg.open = True
+        page.update()
+        return await fut
+
     def show_login(error_msg=None):
         nonlocal is_maintenance
         is_maintenance = False
+        reset_auth_state()
         page.clean(); page.padding = 10
         
         email_input = ft.TextField(label="Email", width=300)
@@ -341,7 +520,6 @@ def main(page: ft.Page):
 
         async def do_login(e):
             nonlocal user_info, current_email, current_uid, current_name
-            if await maintenance_kick(): return
             try:
                 res = await post_req(f"https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key={API_KEY}", {"email": email_input.value, "password": pass_input.value, "returnSecureToken": True})
                 if res.status != 200:
@@ -354,9 +532,12 @@ def main(page: ft.Page):
                 user_info, current_email, current_uid = data, data['email'], data['localId']
                 u_data = await (await get_req(f"{DB_URL}/users/{current_uid}.json")).json()
                 current_name = u_data["display_name"] if u_data and "display_name" in u_data else current_email.split("@")[0]
-                
-                await save_session(data['refreshToken'], current_email, current_uid, current_name)
                 await load_admin_uid()
+                if await maintenance_enabled() and not is_admin_account():
+                    reset_auth_state()
+                    show_maintenance()
+                    return
+                await save_session(data['refreshToken'], current_email, current_uid, current_name)
                 await load_verified()
                 if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
                     show_verify_screen()
@@ -372,7 +553,9 @@ def main(page: ft.Page):
 
         async def do_register(e):
             nonlocal user_info, current_email, current_uid, current_name
-            if await maintenance_kick(): return
+            if await maintenance_enabled():
+                show_maintenance()
+                return
             try:
                 await check_email_real(email_input.value)
                 res = await post_req(f"https://identitytoolkit.googleapis.com/v1/accounts:signUp?key={API_KEY}", {"email": email_input.value, "password": pass_input.value, "returnSecureToken": True})
@@ -456,7 +639,7 @@ def main(page: ft.Page):
             def create_bubble(data, users_map=None):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
-                is_own = (data.get('email') == current_email)
+                is_own = (data.get('uid') == current_uid)
                 try: time_str = datetime.datetime.fromisoformat(data.get('timestamp', '')).strftime("%H:%M")
                 except: time_str = ""
                 bg, txt_color, border = ("#FFA500", "black", None) if is_own else ("#1C2541", "white", ft.Border.all(1, "#FFA500")) if page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8", "white", None) if is_own else ("white", "black", ft.Border.all(1, "#9F7AEA"))
@@ -485,22 +668,34 @@ def main(page: ft.Page):
                 sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
                 sidebar.controls.append(ft.Divider(height=1))
                 if admin_uid and current_uid == admin_uid:
-                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.VERIFIED, color=_fg), title=ft.Text("Заявки на проверку", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
+                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS, color=_fg), title=ft.Text("Админ-панель", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
 
                 try:
-                    dms_data = await (await get_req(f"{DB_URL}/dms.json")).json()
+                    # /dms целиком читать нельзя: правила отдают только диалоги, где есть текущий uid.
+                    # Поэтому проверяем личные диалоги по списку пользователей.
                     all_users = await (await get_req(f"{DB_URL}/users.json")).json() or {}
-                    if dms_data:
-                        for key in dms_data.keys():
-                            peer_uid = other_uid(key, current_uid)
-                            if peer_uid:
-                                peer_name = all_users.get(peer_uid, {}).get("display_name", "Неизвестный")
-                                def go_dm(e, u=peer_uid, n=peer_name): page.run_task(switch_chat, u, n)
-                                is_active = (active_chat_id == peer_uid)
-                                bg_col = ft.Colors.BLUE_900 if is_active and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if is_active else None)
-                                _dtc = "#FFFFFF" if is_active else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
-                                sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(peer_name[0].upper() if peer_name else "?", color=_dtc)), title=ft.Text(peer_name, color=_dtc), bgcolor=bg_col, on_click=go_dm))
-                    if active_chat_id and active_chat_id != "global" and not any(other_uid(k, current_uid) == active_chat_id for k in (dms_data or {}).keys()):
+                    found_peers = set()
+                    for peer_uid, peer in all_users.items():
+                        if not peer_uid or peer_uid == current_uid:
+                            continue
+                        try:
+                            _key = dm_chat_key(current_uid, peer_uid)
+                            _res = await get_req(f"{DB_URL}/dms/{_key}/messages.json")
+                            if _res.status != 200:
+                                continue
+                            _msgs = await _res.json()
+                        except Exception:
+                            continue
+                        if not _msgs:
+                            continue
+                        found_peers.add(peer_uid)
+                        peer_name = (peer or {}).get("display_name", "Неизвестный")
+                        def go_dm(e, u=peer_uid, n=peer_name): page.run_task(switch_chat, u, n)
+                        is_active = (active_chat_id == peer_uid)
+                        bg_col = ft.Colors.BLUE_900 if is_active and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if is_active else None)
+                        _dtc = "#FFFFFF" if is_active else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
+                        sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(peer_name[0].upper() if peer_name else "?", color=_dtc)), title=ft.Text(peer_name, color=_dtc), bgcolor=bg_col, on_click=go_dm))
+                    if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
                         sidebar.controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(active_chat_title.value[0].upper() if active_chat_title.value else "?", color="#FFFFFF")), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
                 except Exception as ex: log.warning("load_chats_sidebar: %s", ex)
                 sidebar.update()
@@ -583,48 +778,196 @@ def main(page: ft.Page):
             async def logout(e):
                 nonlocal active_chat_id, poll_generation
                 poll_generation += 1
-                active_chat_id = None; await clear_session(); show_login()
+                active_chat_id = None
+                await end_admin_session()
+                await clear_session(); show_login()
 
-            async def open_requests(e):
+            async def open_requests(e=None):
+                # Админ-панель: заявки, техработы, версия и сообщения общего чата.
+                if not (admin_uid and current_uid == admin_uid):
+                    return
+                if not await ask_admin_key("Введите админ-ключ для доступа к админ-панели."):
+                    return
                 try:
                     data = await (await get_req(f"{DB_URL}/verify_requests.json")).json() or {}
-                except Exception:
+                except Exception as ex:
+                    log.warning("open_requests: заявки не загружены: %s", ex)
                     data = {}
+                try:
+                    maint = await (await get_req(f"{DB_URL}/settings/maintenance.json")).json()
+                except Exception:
+                    maint = 0
+                try:
+                    db_ver = await (await get_req(f"{DB_URL}/settings/version.json")).json() or ""
+                except Exception:
+                    db_ver = ""
+                try:
+                    all_msgs = await (await get_req(f"{DB_URL}/messages.json")).json() or {}
+                except Exception:
+                    all_msgs = {}
+
+                def close_panel():
+                    try:
+                        admin_dialog.open = False
+                        if admin_dialog in page.overlay:
+                            page.overlay.remove(admin_dialog)
+                        page.update()
+                    except Exception:
+                        pass
+
+                async def refresh_panel():
+                    close_panel()
+                    await open_requests(None)
+
+                async def ensure_admin_or_alert():
+                    if is_admin_session_active():
+                        return True
+                    close_panel()
+                    return await ask_admin_key("Админ-сессия истекла. Введите ключ снова.")
+
+                rows = [
+                    ft.Text("Админ-панель", size=18, weight=ft.FontWeight.BOLD),
+                    ft.Text(
+                        "Сессия активна до " + datetime.datetime.fromtimestamp(admin_session_until).strftime("%H:%M"),
+                        size=12, color="#8B9BB4",
+                    ),
+                    ft.TextButton("Закрыть админ-режим", on_click=lambda e2: page.run_task(_end_admin_session, e2)),
+                    ft.Divider(),
+                ]
+
+                async def _end_admin_session(e2):
+                    await end_admin_session()
+                    close_panel()
+                    page.snack_bar = ft.SnackBar(ft.Text("Админ-режим закрыт")); page.snack_bar.open = True; page.update()
+
+                rows.append(ft.Text("Технические работы", size=16, weight=ft.FontWeight.BOLD))
+                maint_on = maint in [1, "1"]
+                rows.append(ft.Button(
+                    "Выключить техработы" if maint_on else "Включить техработы",
+                    bgcolor=ft.Colors.ORANGE_400 if maint_on else ft.Colors.BLUE_400,
+                    color="white",
+                    on_click=lambda e2: page.run_task(_toggle_maintenance, e2),
+                ))
+
+                async def _toggle_maintenance(e2):
+                    if not await ensure_admin_or_alert():
+                        return
+                    new_value = 0 if maint_on else 1
+                    try:
+                        res = await put_req(f"{DB_URL}/settings/maintenance.json", new_value)
+                        if res.status not in (200, 204):
+                            raise Exception(str(res.status))
+                    except Exception:
+                        log.exception("Не удалось переключить техработы")
+                        page.snack_bar = ft.SnackBar(ft.Text("Не удалось переключить техработы")); page.snack_bar.open = True; page.update()
+                        return
+                    await refresh_panel()
+
+                rows.append(ft.Divider())
+                rows.append(ft.Text("Версия приложения в БД", size=16, weight=ft.FontWeight.BOLD))
+                ver_field = ft.TextField(label="Версия", value=str(db_ver or ""))
+                rows.append(ver_field)
+                rows.append(ft.Button("Сохранить версию", bgcolor=ft.Colors.BLUE_400, color="white", on_click=lambda e2: page.run_task(_save_version, e2)))
+
+                async def _save_version(e2):
+                    value = (ver_field.value or "").strip()
+                    if not value:
+                        page.snack_bar = ft.SnackBar(ft.Text("Введите версию")); page.snack_bar.open = True; page.update()
+                        return
+                    if not await ensure_admin_or_alert():
+                        return
+                    try:
+                        res = await put_req(f"{DB_URL}/settings/version.json", value)
+                        if res.status not in (200, 204):
+                            raise Exception(str(res.status))
+                    except Exception:
+                        log.exception("Не удалось сохранить версию")
+                        page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить версию")); page.snack_bar.open = True; page.update()
+                        return
+                    await refresh_panel()
+
+                rows.append(ft.Divider())
+                rows.append(ft.Text("Заявки на проверку", size=16, weight=ft.FontWeight.BOLD))
                 pending = []
                 if isinstance(data, dict):
                     for rid, info in data.items():
                         if isinstance(info, dict) and (info.get("status") or "pending") == "pending":
                             pending.append((str(rid), str(info.get("email") or ""), str(info.get("uid") or rid), str(info.get("requested_at") or "")))
-                rows = []
                 if not pending:
                     rows.append(ft.Text("Новых заявок нет.", size=14))
                 for rid, em, u, ts in pending:
                     async def _approve(e2, r=rid, u2=u, em2=em, ts2=ts):
+                        if not await ensure_admin_or_alert():
+                            return
                         try:
                             raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
                             parts = parse_verified_uids(raw)
                             if u2 not in parts: parts.add(u2)
                             await put_req(f"{DB_URL}/settings/verified.json", ",".join(sorted(parts)))
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
-                            req_dialog.open = False; page.update()
                         except Exception:
                             log.exception("Не удалось подтвердить заявку %s", r)
                             page.snack_bar = ft.SnackBar(ft.Text("Не удалось подтвердить заявку")); page.snack_bar.open = True; page.update()
+                            return
                         await load_verified()
+                        await refresh_panel()
+
                     async def _reject(e2, r=rid, u2=u, em2=em, ts2=ts):
+                        if not await ensure_admin_or_alert():
+                            return
                         try:
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "rejected", "requested_at": ts2})
-                            req_dialog.open = False; page.update()
                         except Exception:
                             log.exception("Не удалось отклонить заявку %s", r)
                             page.snack_bar = ft.SnackBar(ft.Text("Не удалось отклонить заявку")); page.snack_bar.open = True; page.update()
+                            return
+                        await refresh_panel()
+
                     rows.append(ft.Container(content=ft.Column([ft.Text(em, size=14, weight=ft.FontWeight.BOLD), ft.Text(f"uid: {u}", size=12, color="#8B9BB4")], spacing=2), border=ft.Border.all(1, "#3A4A6B" if page.theme_mode == ft.ThemeMode.DARK else "#E2E8F0"), border_radius=8, padding=8))
                     rows.append(ft.Row([ft.Button("Подтвердить", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Отклонить", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
+
+                rows.append(ft.Divider())
+                rows.append(ft.Text("Последние сообщения общего чата", size=16, weight=ft.FontWeight.BOLD))
+                recent = []
+                if isinstance(all_msgs, dict):
+                    recent = [(str(mid), msg) for mid, msg in all_msgs.items() if isinstance(msg, dict) and "text" in msg]
+                    recent.sort(key=lambda item: str(item[1].get("timestamp") or ""), reverse=True)
+                    recent = recent[:20]
+                if not recent:
+                    rows.append(ft.Text("Сообщений нет.", size=14))
+                for mid, msg in recent:
+                    _text = str(msg.get("text") or "")
+                    if len(_text) > 80:
+                        _text = _text[:77] + "..."
+
+                    async def _delete_message(e2, m_id=mid):
+                        if not await ensure_admin_or_alert():
+                            return
+                        try:
+                            res = await delete_req(f"{DB_URL}/messages/{m_id}.json")
+                            if res.status not in (200, 204):
+                                raise Exception(str(res.status))
+                        except Exception:
+                            log.exception("Не удалось удалить сообщение %s", m_id)
+                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение")); page.snack_bar.open = True; page.update()
+                            return
+                        await refresh_panel()
+
+                    rows.append(ft.Row([
+                        ft.Text(f"{msg.get('user', '?')}: {_text}", size=12, expand=True),
+                        ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, icon_color=ft.Colors.RED_400, on_click=lambda e2, f=_delete_message: page.run_task(f, e2)),
+                    ], spacing=5))
+
                 def close_req(e2):
-                    req_dialog.open = False; page.update()
-                req_dialog = ft.AlertDialog(title=ft.Text("Заявки на проверку"), content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True), width=340), actions=[ft.TextButton("Закрыть", on_click=close_req)])
-                page.overlay.append(req_dialog)
-                req_dialog.open = True
+                    close_panel()
+
+                admin_dialog = ft.AlertDialog(
+                    title=ft.Text("Админ-панель"),
+                    content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True, spacing=8), width=460, height=520),
+                    actions=[ft.TextButton("Закрыть", on_click=close_req)],
+                )
+                page.overlay.append(admin_dialog)
+                admin_dialog.open = True
                 page.update()
 
             def open_search_dialog(e):
@@ -770,12 +1113,6 @@ def main(page: ft.Page):
 
     async def init_app():
         nonlocal user_info, current_email, current_uid, current_name
-        try:
-            if (await (await pyfetch(f"{DB_URL}/settings/maintenance.json", method="GET")).json()) in [1, "1"]:
-                show_maintenance(); return
-        except Exception as ex:
-            log.warning("init_app: не удалось проверить режим техработ: %s", ex)
-        
         session = await load_session()
         if session:
             try:
@@ -786,14 +1123,19 @@ def main(page: ft.Page):
                     current_email, current_uid, current_name = session["email"], session["uid"], session["name"]
                     await save_session(_tok.get("refresh_token", session["token"]), current_email, current_uid, current_name)
                     await load_admin_uid()
+                    if await maintenance_enabled() and not is_admin_account():
+                        reset_auth_state()
+                        show_maintenance(); return
                     await load_verified()
                     if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
                         show_verify_screen(); return
                     build_main_layout(); return
             except Exception:
                 log.warning("init_app: не удалось обновить сессию")
-                show_login(); return
             await clear_session()
+            reset_auth_state()
+        if await maintenance_enabled():
+            show_maintenance(); return
         show_login()
 
     page.run_task(init_app)

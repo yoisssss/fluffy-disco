@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write # Важно: дает права на создание релиза
 
-env:
-  FB_DB: "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
-
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -34,19 +31,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-
-      - name: Enable maintenance mode
-        run: |
-          curl -sf -X PATCH "$FB_DB/settings.json" -H "Content-Type: application/json" -d '{"maintenance": 1}'
-
-      - name: Telegram - post about maintenance start
-        env:
-          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT: ${{ secrets.TG_CHAT_ID }}
-        run: |
-          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-            --data-urlencode chat_id="${TG_CHAT}" \
-            --data-urlencode text=$'\U0001F6E0\uFE0F Технические работы\nСкоро выйдет обновление/фикс, на мессенджер Aiva'
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -161,19 +145,3 @@ jobs:
           curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode chat_id="${TG_CHAT}" \
             --data-urlencode text="Обновлено андроид приложение, скачать можно по ссылке https://clck.ru/3XfewV, ${VER}"
-
-      # Выполняется всегда, даже если сборка упала или джоб отменили
-      - name: Disable maintenance mode
-        if: always()
-        run: |
-          curl -sf -X PATCH "$FB_DB/settings.json" -H "Content-Type: application/json" -d '{"maintenance": 0}'
-
-      - name: Telegram - post about maintenance end
-        if: always()
-        env:
-          TG_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_CHAT: ${{ secrets.TG_CHAT_ID }}
-        run: |
-          curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
-            --data-urlencode chat_id="${TG_CHAT}" \
-            --data-urlencode text=$'\U0001F6E0\uFE0F \u2705 Технические работы закончились! Можно дальше пользоваться мессенджером Aiva!'

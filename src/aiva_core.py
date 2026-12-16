@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import re
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
@@ -107,3 +109,43 @@ def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:
     if chat_id == "global":
         return f"{db_url}/messages"
     return f"{db_url}/dms/{dm_chat_key(current_uid, chat_id or '')}/messages"
+
+
+# Время жизни админ-сессии. Правила Firebase разрешают только окно до 10 минут.
+ADMIN_SESSION_TTL_MS = 10 * 60 * 1000
+
+
+def utc_now_ms() -> int:
+    """Текущее время в миллисекундах Unix (UTC)."""
+    return int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+
+
+def sha256_hex(value: str) -> str:
+    """SHA-256 от строки в UTF-8, в нижнем hex-виде.
+
+    В базе хранится только этот хеш админ-ключа, сам ключ никуда не уходит.
+    """
+    return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+
+
+def admin_session_payload(
+    key: str,
+    now_ms: int | None = None,
+    ttl_ms: int = ADMIN_SESSION_TTL_MS,
+) -> dict[str, Any]:
+    """Данные для ``/admin_sessions/<uid>``: хеш ключа и время окончания."""
+    started_at = utc_now_ms() if now_ms is None else int(now_ms)
+    return {
+        "key_hash": sha256_hex(key),
+        "expires_at": started_at + int(ttl_ms),
+    }
+
+
+def with_auth_param(url: str, token: str | None) -> str:
+    """Добавляет ``auth=<token>`` к URL, не ломая уже существующие параметры."""
+    if not token:
+        return url
+    parts = urlsplit(url)
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True) if key != "auth"]
+    query.append(("auth", token))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))

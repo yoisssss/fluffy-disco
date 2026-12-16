@@ -4,6 +4,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+.firebase/
+firebase-debug.log
+database-debug.log
+ui-debug.log
 
 # Секреты и ключи подписи — никогда не коммитить
 *.jks
