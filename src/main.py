@@ -781,48 +781,60 @@ def main(page: ft.Page):
                 )
                 return ft.Row([bubble], alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START)
 
-            async def load_chats_sidebar():
-                sidebar.controls.clear()
-                sidebar.controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))])]), padding=15))
-                
-                def go_global(e): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, "global", "Общий чат")
-                _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
-                _is_g = (active_chat_id == "global")
-                _gbg = ft.Colors.BLUE_900 if (_is_g and page.theme_mode == ft.ThemeMode.DARK) else ("#5A67D8" if _is_g else None)
-                _gtc = "#FFFFFF" if _is_g else _fg
-                sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
-                sidebar.controls.append(ft.Divider(height=1))
-                if admin_uid and current_uid == admin_uid:
-                    sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS, color=_fg), title=ft.Text("Админ-панель", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
+            sidebar_signature = None
+            sidebar_lock = asyncio.Lock()
 
-                try:
-                    # /dms целиком читать нельзя: правила отдают только диалоги, где есть текущий uid.
-                    # Поэтому проверяем личные диалоги по списку пользователей.
-                    all_users = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
-                    found_peers = set()
-                    for peer_uid, peer in all_users.items():
-                        if not peer_uid or peer_uid == current_uid:
-                            continue
-                        try:
-                            _key = dm_chat_key(current_uid, peer_uid)
-                            _res = await asyncio.to_thread(get_req, f"{DB_URL}/dms/{_key}/messages.json")
-                            if _res.status_code != 200:
+            async def load_chats_sidebar():
+                nonlocal sidebar_signature
+                async with sidebar_lock:
+                    controls = []
+                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))])]), padding=15))
+
+                    def go_global(e): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, "global", "Общий чат")
+                    _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
+                    _is_g = (active_chat_id == "global")
+                    _gbg = ft.Colors.BLUE_900 if (_is_g and page.theme_mode == ft.ThemeMode.DARK) else ("#5A67D8" if _is_g else None)
+                    _gtc = "#FFFFFF" if _is_g else _fg
+                    controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
+                    controls.append(ft.Divider(height=1))
+                    if admin_uid and current_uid == admin_uid:
+                        controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS, color=_fg), title=ft.Text("Админ-панель", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
+
+                    peer_entries = []
+                    try:
+                        # /dms целиком читать нельзя: правила отдают только диалоги, где есть текущий uid.
+                        # Поэтому проверяем личные диалоги по списку пользователей (shallow — только наличие).
+                        all_users = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
+                        found_peers = set()
+                        for peer_uid, peer in all_users.items():
+                            if not peer_uid or peer_uid == current_uid:
                                 continue
-                            _msgs = _res.json()
-                        except Exception:
-                            continue
-                        if not _msgs:
-                            continue
-                        found_peers.add(peer_uid)
-                        peer_name = (peer or {}).get("display_name", "Неизвестный")
-                        def go_dm(e, u=peer_uid, n=peer_name): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, u, n)
-                        _dtc = "#FFFFFF" if active_chat_id == peer_uid else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
-                        sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color=_dtc), title=ft.Text(peer_name, color=_dtc), bgcolor=(ft.Colors.BLUE_900 if active_chat_id == peer_uid and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if active_chat_id == peer_uid else None)), on_click=go_dm))
-                    if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
-                        sidebar.controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color="#FFFFFF"), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
-                except Exception as ex:
-                    log.warning("load_chats_sidebar: %s", ex)
-                sidebar.update()
+                            try:
+                                _key = dm_chat_key(current_uid, peer_uid)
+                                _res = await asyncio.to_thread(get_req, f"{DB_URL}/dms/{_key}/messages.json?shallow=true")
+                                if _res.status_code != 200:
+                                    continue
+                                _msgs = _res.json()
+                            except Exception:
+                                continue
+                            if not _msgs:
+                                continue
+                            found_peers.add(peer_uid)
+                            peer_name = (peer or {}).get("display_name", "Неизвестный")
+                            peer_entries.append((peer_uid, peer_name))
+                            def go_dm(e, u=peer_uid, n=peer_name): sidebar_container.width = 0; page.update(); page.run_task(switch_chat, u, n)
+                            _dtc = "#FFFFFF" if active_chat_id == peer_uid else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
+                            controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color=_dtc), title=ft.Text(peer_name, color=_dtc), bgcolor=(ft.Colors.BLUE_900 if active_chat_id == peer_uid and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if active_chat_id == peer_uid else None)), on_click=go_dm))
+                        if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
+                            controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.PERSON, color="#FFFFFF"), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
+                    except Exception as ex:
+                        log.warning("load_chats_sidebar: %s", ex)
+                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)))
+                    if signature != sidebar_signature or not sidebar.controls:
+                        sidebar.controls.clear()
+                        sidebar.controls.extend(controls)
+                        sidebar_signature = signature
+                        sidebar.update()
 
             async def switch_chat(chat_id, title):
                 nonlocal active_chat_id, poll_generation
@@ -864,6 +876,8 @@ def main(page: ft.Page):
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
                                 chat_list.update()
+                        if polls_count % 5 == 0 and generation == poll_generation:
+                            await load_chats_sidebar()
                     except Exception as ex:
                         log.warning("poll_messages(%s): %s", chat_id, ex)
                     await asyncio.sleep(2)
