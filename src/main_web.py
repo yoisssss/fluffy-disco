@@ -12,9 +12,11 @@ import time
 from pyodide.http import pyfetch
 
 from aiva_core import (
+    PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
+    is_presence_online,
     is_temp_email,
     is_valid_email,
     make_reply_payload,
@@ -25,7 +27,9 @@ from aiva_core import (
     normalize_reply,
     parse_messages,
     parse_verified_uids,
+    presence_payload,
     utc_now_iso,
+    utc_now_ms,
     with_auth_param,
 )
 
@@ -220,6 +224,16 @@ def main(page: ft.Page):
         admin_session_until = 0.0
         admin_session_uid = ""
         verified_uids.clear()
+
+    async def set_presence(uid, online):
+        if not uid:
+            return
+        try:
+            res = await put_req(f"{DB_URL}/presence/{uid}.json", presence_payload(online))
+            if res.status not in (200, 204):
+                log.debug("presence %s (%s): HTTP %s", uid, online, res.status)
+        except Exception as ex:
+            log.debug("presence %s (%s): %s", uid, online, ex)
 
     async def _refresh_tokens_async():
         refresh_token = (user_info or {}).get("refreshToken")
@@ -437,6 +451,7 @@ def main(page: ft.Page):
             return False
         if is_admin_account():
             return False
+        await set_presence(current_uid, False)
         poll_generation += 1
         is_maintenance = True; active_chat_id = None
         await clear_session()
@@ -754,6 +769,38 @@ def main(page: ft.Page):
             new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
 
+            presence_task = None
+            presence_stopped = False
+
+            async def presence_heartbeat():
+                while not presence_stopped and user_info and current_uid:
+                    await set_presence(current_uid, True)
+                    await asyncio.sleep(PRESENCE_HEARTBEAT_SECONDS)
+
+            def start_presence():
+                nonlocal presence_task, presence_stopped
+                presence_stopped = False
+                if presence_task is None or getattr(presence_task, "done", lambda: False)():
+                    presence_task = page.run_task(presence_heartbeat)
+
+            async def stop_presence(mark_offline=True):
+                nonlocal presence_task, presence_stopped
+                presence_stopped = True
+                if presence_task is not None:
+                    try:
+                        presence_task.cancel()
+                    except Exception as ex:
+                        log.debug("stop_presence: %s", ex)
+                    presence_task = None
+                if mark_offline:
+                    await set_presence(current_uid, False)
+
+            async def presence_connect():
+                start_presence()
+
+            async def presence_disconnect():
+                await stop_presence(True)
+
             reply_target = None
             reply_text = ft.Text("", size=13, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
             reply_bar = ft.Container(
@@ -805,7 +852,7 @@ def main(page: ft.Page):
                     page.snack_bar.open = True
                     page.update()
 
-            def create_bubble(data, users_map=None):
+            def create_bubble(data, users_map=None, online_map=None):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
                 is_own = (data.get('uid') == current_uid)
@@ -815,10 +862,15 @@ def main(page: ft.Page):
                 nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
                 if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
                 nick_wrap = ft.Row(nick_controls, spacing=3, tight=True)
+                is_online = bool((online_map or {}).get(data.get('uid')))
+                status_color = ("#15803D" if is_online else "#6B7280") if txt_color == "black" else ("#4ADE80" if is_online else "#CBD5E1")
                 msg_id = data.get('_id', '')
                 reactions = normalize_reactions(data.get('reactions'))
                 reply = normalize_reply(data.get('reply_to'))
-                content_controls = [nick_wrap]
+                content_controls = [
+                    nick_wrap,
+                    ft.Text("в сети" if is_online else "оффлайн", size=10, color=status_color),
+                ]
                 if reply:
                     content_controls.append(ft.Container(
                         content=ft.Text(
@@ -946,6 +998,8 @@ def main(page: ft.Page):
                 nonlocal active_chat_id
                 polls_count = 0
                 last_messages_sig = None
+                presence_map = {}
+                last_presence_refresh = 0.0
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
@@ -957,6 +1011,16 @@ def main(page: ft.Page):
                             active_chat_id = None; await clear_session(); show_login("Сессия устарела!"); return
                         try: users_map = await (await get_req(f"{DB_URL}/users.json")).json() or {}
                         except Exception: users_map = {}
+                        now_mono = time.monotonic()
+                        if (not presence_map and now_mono - last_presence_refresh >= 5) or (now_mono - last_presence_refresh >= 10):
+                            last_presence_refresh = now_mono
+                            try: presence_map = await (await get_req(f"{DB_URL}/presence.json")).json() or {}
+                            except Exception as ex: log.debug("poll_messages: presence не обновлён: %s", ex)
+                        _now_ms = utc_now_ms()
+                        online_map = {
+                            uid: is_presence_online(raw, now_ms=_now_ms)
+                            for uid, raw in presence_map.items()
+                        } if isinstance(presence_map, dict) else {}
                         data = await (await get_req(f"{db_path}.json")).json()
                         valid_msgs = parse_messages(data)
                         messages_sig = tuple(
@@ -964,6 +1028,7 @@ def main(page: ft.Page):
                                 m.get('_id'), m.get('uid'), m.get('user'),
                                 (users_map.get(m.get('uid')) or {}).get('display_name'),
                                 m.get('text'), m.get('timestamp'),
+                                online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
                             )
@@ -974,7 +1039,7 @@ def main(page: ft.Page):
                             chat_list.controls.clear()
                             if valid_msgs:
                                 for msg in valid_msgs:
-                                    chat_list.controls.append(create_bubble(msg, users_map))
+                                    chat_list.controls.append(create_bubble(msg, users_map, online_map))
                             else:
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
@@ -1028,6 +1093,7 @@ def main(page: ft.Page):
                 nonlocal active_chat_id, poll_generation
                 poll_generation += 1
                 active_chat_id = None
+                await stop_presence(True)
                 await end_admin_session()
                 await clear_session(); show_login()
 
@@ -1357,8 +1423,12 @@ def main(page: ft.Page):
 
             page.add(ft.Stack([chat_area, scrim, sidebar_container], expand=True))
             page.on_resize = lambda e: apply_layout()
+            page.on_connect = lambda e: page.run_task(presence_connect)
+            page.on_disconnect = lambda e: page.run_task(presence_disconnect)
+            page.on_close = lambda e: page.run_task(presence_disconnect)
             apply_layout(update=False)
             page.update()
+            start_presence()
             page.run_task(switch_chat, "global", "Общий чат")
         except Exception as ex:
             print(f"CRITICAL ERROR in build_main_layout: {ex}")

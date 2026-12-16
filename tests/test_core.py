@@ -9,9 +9,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
     ADMIN_SESSION_TTL_MS,
+    PRESENCE_TTL_MS,
     REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
+    is_presence_online,
     is_temp_email,
     is_valid_email,
     make_reply_payload,
@@ -23,6 +25,7 @@ from aiva_core import (  # noqa: E402
     other_uid,
     parse_messages,
     parse_verified_uids,
+    presence_payload,
     reply_preview,
     sha256_hex,
     utc_now_iso,
@@ -147,6 +150,21 @@ def test_reply_helpers_preview_and_normalize():
 
 def test_message_reaction_path():
     assert message_reaction_path(f"{DB}/messages", "m1", "like", "u1") == f"{DB}/messages/m1/reactions/like/u1"
+
+
+def test_presence_payload_and_online_check():
+    payload = presence_payload(True, now_ms=1_000_000)
+    assert payload == {"online": True, "last_seen": 1_000_000}
+    assert presence_payload(False, now_ms=5)["online"] is False
+
+    assert is_presence_online(payload, now_ms=1_000_000 + PRESENCE_TTL_MS) is True
+    assert is_presence_online(payload, now_ms=1_000_000 + PRESENCE_TTL_MS + 1) is False
+    assert is_presence_online({"online": False, "last_seen": 1_000_000}, now_ms=1_000_000) is False
+    assert is_presence_online({"last_seen": 1_000_000}, now_ms=1_000_000) is True
+    assert is_presence_online({"online": True, "last_seen": 1_000_000}, now_ms=1_000_000 - 1_000) is True
+    assert is_presence_online({"online": True, "last_seen": 1_000_000}, now_ms=1_000_000 - 400_000) is False
+    for bad in (None, "x", {}, {"online": True}, {"online": True, "last_seen": "bad"}):
+        assert is_presence_online(bad, now_ms=1_000_000) is False
 
 
 @pytest.mark.parametrize(

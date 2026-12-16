@@ -114,6 +114,9 @@ REACTION_EMOJIS = {
 
 REPLY_PREVIEW_LIMIT = 120
 
+PRESENCE_TTL_MS = 45_000
+PRESENCE_HEARTBEAT_SECONDS = 15
+
 
 def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:
     """Путь к сообщениям общего чата или личного диалога (без ``.json``)."""
@@ -199,6 +202,36 @@ ADMIN_SESSION_TTL_MS = 10 * 60 * 1000
 def utc_now_ms() -> int:
     """Текущее время в миллисекундах Unix (UTC)."""
     return int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+
+
+def presence_payload(online: bool, now_ms: int | None = None) -> dict[str, Any]:
+    """Значение для ``/presence/<uid>``: статус и время последнего сигнала."""
+    return {
+        "online": bool(online),
+        "last_seen": utc_now_ms() if now_ms is None else int(now_ms),
+    }
+
+
+def is_presence_online(
+    raw: Any,
+    now_ms: int | None = None,
+    ttl_ms: int = PRESENCE_TTL_MS,
+) -> bool:
+    """True, если пользователь в сети и его heartbeat не устарел."""
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("online") is False:
+        return False
+    try:
+        last_seen = int(raw.get("last_seen") or 0)
+    except Exception:
+        return False
+    if last_seen <= 0:
+        return False
+    current = utc_now_ms() if now_ms is None else int(now_ms)
+    delta = current - last_seen
+    # Небольшое расхождение часов в будущем допускаем, но не больше 5 минут.
+    return -300_000 <= delta <= int(ttl_ms)
 
 
 def sha256_hex(value: str) -> str:

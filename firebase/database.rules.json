@@ -37,6 +37,14 @@
       }
     },
 
+    "presence": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['online', 'last_seen']) && newData.child('online').isBoolean() && newData.child('last_seen').isNumber()"
+      }
+    },
+
     "admin_sessions": {
       ".read": false,
       "$uid": {
