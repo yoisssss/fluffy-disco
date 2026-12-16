@@ -10,6 +10,7 @@ import requests
 import json
 import os
 import tempfile
+import threading
 import time
 
 from aiva_core import (
@@ -35,7 +36,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.2.1"
+APP_VERSION = "beta-0.2.2"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
@@ -84,14 +85,23 @@ def main(page: ft.Page):
     def _db_url(url):
         return with_auth_param(url, (user_info or {}).get("idToken"))
 
+    _http_tls = threading.local()
+
+    def _http_session():
+        sess = getattr(_http_tls, "session", None)
+        if sess is None:
+            sess = requests.Session()
+            _http_tls.session = sess
+        return sess
+
     def _request(method, url, data=None):
         # Токен добавляем только к запросам Realtime Database, не к Google Identity Toolkit.
         if not url.startswith(DB_URL):
-            return requests.request(method, url, json=data, timeout=30)
-        res = requests.request(method, _db_url(url), json=data, timeout=30)
+            return _http_session().request(method, url, json=data, timeout=30)
+        res = _http_session().request(method, _db_url(url), json=data, timeout=30)
         # 401 — истёк ID token. 403 — это уже отказ правил, токен обновлять бессмысленно.
         if res.status_code == 401 and _refresh_tokens_sync():
-            res = requests.request(method, _db_url(url), json=data, timeout=30)
+            res = _http_session().request(method, _db_url(url), json=data, timeout=30)
         return res
 
     def post_req(url, data): return _request("POST", url, data)
@@ -836,6 +846,9 @@ def main(page: ft.Page):
                         sidebar_signature = signature
                         sidebar.update()
 
+            poll_wakeup = asyncio.Event()
+            POLL_INTERVAL = 0.75  # быстрый опрос активного чата, секунд
+
             async def switch_chat(chat_id, title):
                 nonlocal active_chat_id, poll_generation
                 poll_generation += 1
@@ -845,42 +858,71 @@ def main(page: ft.Page):
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
-                await load_chats_sidebar()
-                await load_verified()
                 db_path = messages_path(DB_URL, chat_id, current_uid)
                 page.run_task(poll_messages, chat_id, db_path, generation)
+                await asyncio.gather(load_chats_sidebar(), load_verified())
 
             async def poll_messages(chat_id, db_path, generation=None):
                 nonlocal active_chat_id
-                polls_count = 0
+                started = time.monotonic()
+                users_map = {}
+                last_users_refresh = 0.0
+                last_sidebar_refresh = started
+                last_verified_refresh = started
+                last_session_check = started
+                messages_sig = None
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
                         return
                     try:
                         if await maintenance_kick(): return
-                        polls_count += 1
-                        if polls_count % 15 == 0: await check_update(); await load_verified()
-                        if not await check_session():
-                            active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
-                        try: users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
-                        except Exception: users_map = {}
-                        data = (await asyncio.to_thread(get_req, f"{db_path}.json")).json()
+                        now = time.monotonic()
+                        if now - last_session_check >= 30:
+                            last_session_check = now
+                            if not await check_session():
+                                active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
+                        if now - last_verified_refresh >= 30:
+                            last_verified_refresh = now
+                            try: await check_update()
+                            except Exception as ex: log.debug("poll_messages: check_update: %s", ex)
+                            await load_verified()
+                        if (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30):
+                            last_users_refresh = now
+                            try:
+                                users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
+                            except Exception as ex:
+                                log.debug("poll_messages: users не обновлены: %s", ex)
+                        res = await asyncio.to_thread(get_req, f"{db_path}.json")
+                        if res.status_code == 401:
+                            if not await check_session():
+                                active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
+                        data = res.json() if res.status_code == 200 else None
+                        valid_msgs = []
                         if data and isinstance(data, dict) and "text" not in data:
+                            valid_msgs = sorted((m for m in data.values() if isinstance(m, dict) and "text" in m), key=lambda x: x.get('timestamp', ''))
+                        new_sig = (tuple(sorted(verified_uids)), tuple((m.get('uid'), m.get('user'), (users_map.get(m.get('uid')) or {}).get('display_name'), m.get('text'), m.get('timestamp')) for m in valid_msgs))
+                        if new_sig != messages_sig:
+                            messages_sig = new_sig
                             chat_list.controls.clear()
-                            for msg in sorted(data.values(), key=lambda x: x.get('timestamp', '')):
-                                if isinstance(msg, dict) and "text" in msg: chat_list.controls.append(create_bubble(msg, users_map))
-                            if chat_list.page: chat_list.update()
-                        else:
-                            if chat_list.page and not chat_list.controls:
+                            if valid_msgs:
+                                for msg in valid_msgs:
+                                    chat_list.controls.append(create_bubble(msg, users_map))
+                            else:
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
                                 chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
-                                chat_list.update()
-                        if polls_count % 5 == 0 and generation == poll_generation:
-                            await load_chats_sidebar()
+                            if chat_list.page: chat_list.update()
+                        if now - last_sidebar_refresh >= 10:
+                            last_sidebar_refresh = now
+                            if generation == poll_generation:
+                                await load_chats_sidebar()
                     except Exception as ex:
                         log.warning("poll_messages(%s): %s", chat_id, ex)
-                    await asyncio.sleep(2)
+                    try:
+                        await asyncio.wait_for(poll_wakeup.wait(), timeout=POLL_INTERVAL)
+                    except asyncio.TimeoutError:
+                        pass
+                    poll_wakeup.clear()
 
             SEND_COOLDOWN = 1.125  # кулдаун между сообщениями, секунд
             send_next_allowed = 0.0
@@ -900,6 +942,7 @@ def main(page: ft.Page):
                     data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": utc_now_iso()}
                     await asyncio.to_thread(post_req, f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
                     new_message.value = ""
+                    poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))

@@ -111,38 +111,98 @@ def main(page: ft.Page):
 
     SESSION_KEY = "flet_messenger_session"
 
+    # Надёжное хранение сессии: основной способ — Flet SharedPreferences (работает в web worker),
+    # плюс резервные localStorage/IndexedDB на случай недоступности сервиса.
+    session_store = None
+    for _mk in (lambda: ft.SharedPreferences(), lambda: ft.SharedPreferences(page=page)):
+        try:
+            session_store = _mk()
+            break
+        except Exception:
+            session_store = None
+    if session_store is not None:
+        try:
+            if getattr(session_store, "page", None) is None:
+                page.services.append(session_store)
+        except Exception as ex:
+            log.debug("session_store: регистрация: %s", ex)
+
+    def _parse_session(raw):
+        if not raw:
+            return None
+        if not isinstance(raw, str):
+            try:
+                raw = str(raw)
+            except Exception:
+                return None
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            return None
+        if isinstance(obj, dict) and obj.get("token") and obj.get("email") and obj.get("uid"):
+            return obj
+        return None
+
     async def save_session(token, email, uid, name):
-        _s = json.dumps({"token": token, "email": email, "uid": uid, "name": name})
-        if storage: storage.setItem(SESSION_KEY, _s)
+        payload = json.dumps({"token": token, "email": email, "uid": uid, "name": name})
+        if session_store is not None:
+            try:
+                await session_store.set(SESSION_KEY, payload)
+            except Exception as ex:
+                log.warning("save_session: SharedPreferences: %s", ex)
+        if storage:
+            try:
+                storage.setItem(SESSION_KEY, payload)
+            except Exception as ex:
+                log.debug("save_session: localStorage: %s", ex)
         if _idb_ok:
-            try: await js.aivaIdbSet(SESSION_KEY, _s)
-            except Exception as ex: log.warning("save_session: ошибка записи IndexedDB: %s", ex)
+            try:
+                await js.aivaIdbSet(SESSION_KEY, payload)
+            except Exception as ex:
+                log.warning("save_session: ошибка записи IndexedDB: %s", ex)
 
     async def load_session():
+        if session_store is not None:
+            try:
+                data = await session_store.get(SESSION_KEY)
+                parsed = _parse_session(data)
+                if parsed:
+                    return parsed
+            except Exception as ex:
+                log.warning("load_session: SharedPreferences: %s", ex)
         if storage:
-            data = storage.getItem(SESSION_KEY)
-            if data:
-                try:
-                    return json.loads(data)
-                except Exception:
-                    log.warning("load_session: повреждён JSON в localStorage")
+            try:
+                parsed = _parse_session(storage.getItem(SESSION_KEY))
+                if parsed:
+                    return parsed
+            except Exception as ex:
+                log.debug("load_session: localStorage: %s", ex)
         if _idb_ok:
             try:
                 data = await js.aivaIdbGet(SESSION_KEY)
-                if data:
-                    try:
-                        return json.loads(data)
-                    except Exception:
-                        log.warning("load_session: повреждён JSON в IndexedDB")
-            except Exception:
-                log.exception("load_session: ошибка чтения IndexedDB")
+                parsed = _parse_session(data)
+                if parsed:
+                    return parsed
+            except Exception as ex:
+                log.warning("load_session: ошибка чтения IndexedDB: %s", ex)
         return None
 
     async def clear_session():
-        if storage: storage.removeItem(SESSION_KEY)
+        if session_store is not None:
+            try:
+                await session_store.remove(SESSION_KEY)
+            except Exception as ex:
+                log.debug("clear_session: SharedPreferences: %s", ex)
+        if storage:
+            try:
+                storage.removeItem(SESSION_KEY)
+            except Exception as ex:
+                log.debug("clear_session: localStorage: %s", ex)
         if _idb_ok:
-            try: await js.aivaIdbDel(SESSION_KEY)
-            except Exception as ex: log.warning("clear_session: ошибка удаления IndexedDB: %s", ex)
+            try:
+                await js.aivaIdbDel(SESSION_KEY)
+            except Exception as ex:
+                log.warning("clear_session: ошибка удаления IndexedDB: %s", ex)
 
     def reset_auth_state():
         nonlocal user_info, current_email, current_uid, current_name, admin_uid, admin_session_until, admin_session_uid
@@ -1187,25 +1247,37 @@ def main(page: ft.Page):
         nonlocal user_info, current_email, current_uid, current_name
         session = await load_session()
         if session:
-            try:
-                res = await post_req(f"https://securetoken.googleapis.com/v1/token?key={API_KEY}", {"grant_type": "refresh_token", "refresh_token": session["token"]})
-                if res.status == 200:
-                    _tok = await res.json()
-                    user_info = {"idToken": _tok["id_token"], "refreshToken": _tok.get("refresh_token", session["token"])}
-                    current_email, current_uid, current_name = session["email"], session["uid"], session["name"]
-                    await save_session(_tok.get("refresh_token", session["token"]), current_email, current_uid, current_name)
-                    await load_admin_uid()
-                    if await maintenance_enabled() and not is_admin_account():
-                        reset_auth_state()
-                        show_maintenance(); return
-                    await load_verified()
-                    if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
-                        show_verify_screen(); return
-                    build_main_layout(); return
-            except Exception:
-                log.warning("init_app: не удалось обновить сессию")
-            await clear_session()
+            session_invalid = False
+            for attempt in range(3):
+                try:
+                    res = await post_req(f"https://securetoken.googleapis.com/v1/token?key={API_KEY}", {"grant_type": "refresh_token", "refresh_token": session["token"]})
+                    if res.status == 200:
+                        _tok = await res.json()
+                        user_info = {"idToken": _tok["id_token"], "refreshToken": _tok.get("refresh_token", session["token"])}
+                        current_email, current_uid, current_name = session["email"], session["uid"], session["name"]
+                        await save_session(_tok.get("refresh_token", session["token"]), current_email, current_uid, current_name)
+                        await load_admin_uid()
+                        if await maintenance_enabled() and not is_admin_account():
+                            reset_auth_state()
+                            show_maintenance(); return
+                        await load_verified()
+                        if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
+                            show_verify_screen(); return
+                        build_main_layout(); return
+                    if res.status in (400, 401):
+                        session_invalid = True
+                        break
+                    log.warning("init_app: refresh HTTP %s (попытка %s)", res.status, attempt + 1)
+                except Exception as ex:
+                    log.warning("init_app: попытка восстановления сессии %s: %s", attempt + 1, ex)
+                if attempt < 2:
+                    await asyncio.sleep(1)
             reset_auth_state()
+            if session_invalid:
+                await clear_session()
+            else:
+                show_login("Не удалось восстановить вход — проверьте интернет и попробуйте снова.")
+                return
         if await maintenance_enabled():
             show_maintenance(); return
         show_login()
