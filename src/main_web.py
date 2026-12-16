@@ -627,9 +627,61 @@ def main(page: ft.Page):
         try:
             page.clean(); page.padding = 0
             
-            sidebar = ft.Column(spacing=0)
-            sidebar_container = ft.Container(content=sidebar, width=260, bgcolor="#1C2541" if page.theme_mode == ft.ThemeMode.DARK else "#F7F8FA")
-            chat_area = ft.Container(expand=True)
+            sidebar = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
+            sidebar_container = ft.Container(
+                content=sidebar,
+                left=0, top=0, bottom=0, width=260,
+                bgcolor="#1C2541" if page.theme_mode == ft.ThemeMode.DARK else "#F7F8FA",
+                clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                shadow=ft.BoxShadow(blur_radius=16, color=ft.Colors.with_opacity(0.35, ft.Colors.BLACK)),
+            )
+            chat_area = ft.Container(left=0, top=0, right=0, bottom=0)
+            scrim = ft.Container(
+                left=0, top=0, right=0, bottom=0,
+                bgcolor=ft.Colors.with_opacity(0.45, ft.Colors.BLACK),
+                visible=False,
+            )
+
+            sidebar_open = True
+            is_mobile = False
+
+            def apply_layout(update=True):
+                nonlocal is_mobile, sidebar_open
+                width = page.width or 1200
+                now_mobile = width < 700
+                if now_mobile != is_mobile:
+                    is_mobile = now_mobile
+                    sidebar_open = not is_mobile
+                if is_mobile:
+                    chat_area.left = 0
+                    sidebar_container.width = min(300, max(240, int(width * 0.82)))
+                    sidebar_container.visible = sidebar_open
+                    scrim.visible = sidebar_open
+                else:
+                    chat_area.left = 261 if sidebar_open else 0
+                    sidebar_container.width = 260
+                    sidebar_container.visible = sidebar_open
+                    scrim.visible = False
+                if update:
+                    page.update()
+
+            def toggle_sidebar(e=None):
+                nonlocal sidebar_open
+                sidebar_open = not sidebar_open
+                apply_layout()
+
+            def close_sidebar(e=None):
+                nonlocal sidebar_open
+                if not sidebar_open:
+                    return
+                sidebar_open = False
+                apply_layout()
+
+            def close_sidebar_if_mobile():
+                if is_mobile and sidebar_open:
+                    close_sidebar()
+
+            scrim.on_click = close_sidebar
             
             active_chat_title = ft.Text("Общий чат", size=18, weight=ft.FontWeight.BOLD, expand=True)
             chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
@@ -702,6 +754,7 @@ def main(page: ft.Page):
 
             async def switch_chat(chat_id, title):
                 nonlocal active_chat_id, poll_generation
+                close_sidebar_if_mobile()
                 poll_generation += 1
                 generation = poll_generation
                 active_chat_id = chat_id
@@ -1098,14 +1151,17 @@ def main(page: ft.Page):
                 chat_area.content = chat_view
                 page.update()
 
+            menu_button = ft.IconButton(icon=ft.Icons.MENU, tooltip="Меню", on_click=toggle_sidebar)
             chat_view = ft.Column([
-                ft.Container(content=ft.Row([ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
+                ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
                 chat_list,
                 ft.Container(content=ft.Row([new_message, send_button]), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 
-            page.add(ft.Row([sidebar_container, ft.VerticalDivider(width=1), chat_area], expand=True))
+            page.add(ft.Stack([chat_area, scrim, sidebar_container], expand=True))
+            page.on_resize = lambda e: apply_layout()
+            apply_layout(update=False)
             page.update()
             page.run_task(switch_chat, "global", "Общий чат")
         except Exception as ex:
