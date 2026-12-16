@@ -2,4 +2,11 @@
 build/
 __pycache__/
 *.pyc
-release.keystore
+
+# Секреты и ключи подписи — никогда не коммитить
+*.jks
+*.keystore
+*.b64
+base64_key.txt
+serviceAccount*.json
+.env
