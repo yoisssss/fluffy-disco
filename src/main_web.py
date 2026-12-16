@@ -846,6 +846,22 @@ def main(page: ft.Page):
                         res = await put_req(url, True)
                     if res.status not in (200, 204):
                         raise Exception(f"HTTP {res.status}")
+                    reactions_map = data.setdefault("reactions", {}) if isinstance(data, dict) else {}
+                    if not isinstance(reactions_map, dict):
+                        reactions_map = {}
+                        if isinstance(data, dict):
+                            data["reactions"] = reactions_map
+                    users = reactions_map.get(reaction)
+                    if current_uid in current.get(reaction, []):
+                        if isinstance(users, dict):
+                            users.pop(current_uid, None)
+                            if not users:
+                                reactions_map.pop(reaction, None)
+                    else:
+                        if not isinstance(users, dict):
+                            users = {}
+                            reactions_map[reaction] = users
+                        users[current_uid] = True
                 except Exception:
                     log.exception("Не удалось изменить реакцию")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось поставить реакцию. Проверьте интернет."))

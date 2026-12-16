@@ -877,6 +877,22 @@ def main(page: ft.Page):
                         res = await asyncio.to_thread(put_req, url, True)
                     if res.status_code not in (200, 204):
                         raise Exception(f"HTTP {res.status_code}")
+                    reactions_map = data.setdefault("reactions", {}) if isinstance(data, dict) else {}
+                    if not isinstance(reactions_map, dict):
+                        reactions_map = {}
+                        if isinstance(data, dict):
+                            data["reactions"] = reactions_map
+                    users = reactions_map.get(reaction)
+                    if current_uid in current.get(reaction, []):
+                        if isinstance(users, dict):
+                            users.pop(current_uid, None)
+                            if not users:
+                                reactions_map.pop(reaction, None)
+                    else:
+                        if not isinstance(users, dict):
+                            users = {}
+                            reactions_map[reaction] = users
+                        users[current_uid] = True
                     poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось изменить реакцию")
@@ -1036,7 +1052,7 @@ def main(page: ft.Page):
                 last_sidebar_refresh = started
                 last_verified_refresh = started
                 last_session_check = started
-                messages_sig = None
+                last_render_sig = None
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
@@ -1087,9 +1103,9 @@ def main(page: ft.Page):
                             )
                             for m in valid_msgs
                         )
-                        new_sig = (bubble_layout_version, tuple(sorted(verified_uids)), messages_sig)
-                        if new_sig != messages_sig:
-                            messages_sig = new_sig
+                        render_sig = (bubble_layout_version, tuple(sorted(verified_uids)), messages_sig)
+                        if render_sig != last_render_sig:
+                            last_render_sig = render_sig
                             chat_list.controls.clear()
                             if valid_msgs:
                                 for msg in valid_msgs:
