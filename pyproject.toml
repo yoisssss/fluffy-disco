@@ -1,6 +1,6 @@
 [project]
 name = "messenger"
-version = "beta-0.2.2"
+version = "beta-0.2.3"
 dependencies = [
     "flet-apk-installer",
     "flet",
