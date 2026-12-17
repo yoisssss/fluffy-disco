@@ -14,6 +14,7 @@ import threading
 import time
 
 from aiva_core import (
+    IMAGE_TEXT_FALLBACK,
     PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
     admin_session_payload,
@@ -22,11 +23,14 @@ from aiva_core import (
     is_temp_email,
     is_valid_email,
     is_verify_request_approved,
+    make_image_data_url,
     make_reply_payload,
     message_reaction_path,
+    message_text_for_send,
     messages_path,
     new_incoming_messages,
     normalize_email,
+    normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
     notification_text,
@@ -54,7 +58,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.2.6"
+APP_VERSION = "beta-0.2.7"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
@@ -129,6 +133,9 @@ def main(page: ft.Page):
             _register_page_service(_notify_svc)
         except Exception as ex:
             log.warning("flet-notifications недоступен: %s", ex)
+
+    image_picker = ft.FilePicker()
+    _register_page_service(image_picker)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -1113,6 +1120,40 @@ def main(page: ft.Page):
             chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
             new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
+            attach_button = ft.IconButton(
+                icon=ft.Icons.IMAGE_OUTLINED,
+                tooltip="Прикрепить изображение",
+                action=ft.PickFiles(
+                    image_picker,
+                    file_type=ft.FilePickerFileType.IMAGE,
+                    allow_multiple=False,
+                    with_data=True,
+                    compression_quality=80,
+                ),
+            )
+            pending_image = None
+            image_preview_image = ft.Image(
+                src="",
+                width=64,
+                height=64,
+                fit=ft.BoxFit.COVER,
+                border_radius=8,
+            )
+            image_preview_text = ft.Text("", size=12)
+            image_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    image_preview_image,
+                    ft.Container(content=image_preview_text, expand=True),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Убрать изображение",
+                        on_click=lambda e: clear_pending_image(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
 
             presence_task = None
             presence_stopped = False
@@ -1164,6 +1205,51 @@ def main(page: ft.Page):
                 reply_text.value = ""
                 reply_bar.visible = False
                 page.update()
+
+            def _reset_pending_image():
+                nonlocal pending_image
+                pending_image = None
+                image_preview.visible = False
+                image_preview_image.src = ""
+                image_preview_text.value = ""
+
+            def clear_pending_image(e=None):
+                _reset_pending_image()
+                page.update()
+
+            async def on_image_picked(e):
+                nonlocal pending_image
+                files = getattr(e, "files", None) or []
+                if not files:
+                    return
+                picked = files[0]
+                chat_id = active_chat_id
+                try:
+                    raw = getattr(picked, "bytes", None)
+                    path = getattr(picked, "path", None)
+                    if not raw and path:
+                        def _read_picked():
+                            with open(path, "rb") as fh:
+                                return fh.read()
+                        raw = await asyncio.to_thread(_read_picked)
+                    if not raw:
+                        raise ValueError("Не удалось прочитать выбранный файл.")
+                    data_url = await asyncio.to_thread(make_image_data_url, raw)
+                except Exception as ex:
+                    log.debug("image pick: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось обработать изображение."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if not chat_id or active_chat_id != chat_id:
+                    return
+                pending_image = data_url
+                image_preview_image.src = data_url
+                image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
+                image_preview.visible = True
+                page.update()
+
+            image_picker.on_result = lambda e: page.run_task(on_image_picked, e)
 
             def start_reply(message_id, user, text):
                 nonlocal reply_target
@@ -1242,12 +1328,24 @@ def main(page: ft.Page):
                         border=ft.Border.only(left=ft.BorderSide(2, txt_color)),
                         padding=ft.Padding.only(left=6, top=2, bottom=2),
                     ))
-                content_controls.append(ft.Text(data.get('text', ''), size=16, color=txt_color, no_wrap=False))
+                img_src = normalize_image_data_url(data.get('image'))
+                if img_src:
+                    img_width = max(120, min(260, _bubble_max_width() - 24))
+                    content_controls.append(ft.Image(
+                        src=img_src,
+                        width=img_width,
+                        fit=ft.BoxFit.CONTAIN,
+                        border_radius=10,
+                        error_content=ft.Text("Не удалось показать изображение", size=12, color=txt_color),
+                    ))
+                text_value = str(data.get('text') or '')
+                if text_value and not (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK):
+                    content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
                 content_controls.append(ft.Row([
                     ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
                     ft.IconButton(
                         icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
-                        on_click=lambda e, mid=msg_id, u=nick, t=data.get('text', ''): start_reply(mid, u, t),
+                        on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
                     ),
                     ft.PopupMenuButton(
                         icon=ft.Icons.ADD_REACTION, icon_size=16, tooltip="Реакция",
@@ -1350,6 +1448,7 @@ def main(page: ft.Page):
                 reply_target = None
                 reply_text.value = ""
                 reply_bar.visible = False
+                _reset_pending_image()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -1414,6 +1513,7 @@ def main(page: ft.Page):
                                 m.get('_id'), m.get('uid'), m.get('user'),
                                 (users_map.get(m.get('uid')) or {}).get('display_name'),
                                 m.get('text'), m.get('timestamp'),
+                                normalize_image_data_url(m.get('image')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -1448,17 +1548,27 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target
+                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
-                if not new_message.value.strip(): return
+                text_value = (new_message.value or "").strip()
+                image_to_send = pending_image
+                if not message_text_for_send(text_value, image_to_send): return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
                 if await maintenance_kick():
                     send_in_flight = False
                     return
                 try:
-                    data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": utc_now_iso()}
+                    data = {
+                        "user": current_name,
+                        "uid": current_uid,
+                        "email": current_email,
+                        "text": message_text_for_send(text_value, image_to_send),
+                        "timestamp": utc_now_iso(),
+                    }
+                    if image_to_send:
+                        data["image"] = image_to_send
                     if reply_target:
                         data["reply_to"] = dict(reply_target)
                     await asyncio.to_thread(post_req, f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
@@ -1466,6 +1576,8 @@ def main(page: ft.Page):
                     reply_target = None
                     reply_text.value = ""
                     reply_bar.visible = False
+                    if pending_image == image_to_send:
+                        _reset_pending_image()
                     poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
@@ -1817,7 +1929,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([ft.IconButton(icon=ft.Icons.MENU, on_click=toggle_sidebar), ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10),
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, ft.Row([new_message, send_button])], spacing=4, tight=True), padding=10)
+                ft.Container(content=ft.Column([reply_bar, image_preview, ft.Row([attach_button, new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 

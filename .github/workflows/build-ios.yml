@@ -42,7 +42,7 @@ jobs:
       - name: Install Flet
         run: |
           python -m pip install --upgrade pip
-          pip install "flet[all]" flet-notifications pyrebase4 cryptography pycryptodome
+          pip install "flet[all]" flet-notifications pillow pyrebase4 cryptography pycryptodome
 
       - name: Read iOS version
         id: version

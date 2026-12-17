@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+import base64
 import datetime
+import io
 import sys
 from pathlib import Path
 
@@ -9,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
     ADMIN_SESSION_TTL_MS,
+    IMAGE_MAX_DATA_URL_CHARS,
+    IMAGE_TEXT_FALLBACK,
     PRESENCE_TTL_MS,
     REACTION_EMOJIS,
     admin_session_payload,
@@ -17,10 +21,13 @@ from aiva_core import (  # noqa: E402
     is_temp_email,
     is_valid_email,
     is_verify_request_approved,
+    make_image_data_url,
     make_reply_payload,
     message_reaction_path,
+    message_text_for_send,
     messages_path,
     normalize_email,
+    normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
     new_incoming_messages,
@@ -293,3 +300,132 @@ def test_new_incoming_messages_baseline_and_new_only():
             "me",
         )
     ] == ["d2"]
+
+
+def _test_image_bytes(fmt="PNG", size=(32, 32), mode="RGB", color=(255, 0, 0)):
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new(mode, size, color).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def test_normalize_image_data_url_accepts_valid_images():
+    payload = base64.b64encode(b"image-bytes").decode("ascii")
+    value = f"data:image/jpeg;base64,{payload}"
+    assert normalize_image_data_url(f"  {value}  ") == value
+    for mime in ("jpeg", "jpg", "png", "webp", "gif", "bmp"):
+        candidate = f"data:image/{mime};base64,{payload}"
+        assert normalize_image_data_url(candidate) == candidate
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        123,
+        "",
+        "   ",
+        "https://example.com/photo.jpg",
+        "data:text/plain;base64,aW1hZ2U=",
+        "data:image/svg+xml;base64,PHN2Zy8+",
+        "data:image/jpeg;base64,aW1hZ2UtY",
+        "data:image/jpeg;base64,aW1h\nZ2U=",
+        "data:image/jpeg;base64,a",
+        "data:image/jpeg;base64,aW1hZ2U==",
+    ],
+)
+def test_normalize_image_data_url_rejects_invalid_images(raw):
+    assert normalize_image_data_url(raw) is None
+
+
+def test_normalize_image_data_url_enforces_length_limit():
+    payload = base64.b64encode(b"x" * 100).decode("ascii")
+    value = f"data:image/png;base64,{payload}"
+    assert normalize_image_data_url(value, max_chars=len(value)) == value
+    assert normalize_image_data_url(value, max_chars=len(value) - 1) is None
+    assert normalize_image_data_url(f"data:image/png;base64,{payload}") is not None
+    assert IMAGE_MAX_DATA_URL_CHARS >= 300_000
+
+
+def test_make_image_data_url_compresses_and_resizes_to_jpeg():
+    from PIL import Image
+
+    raw = _test_image_bytes("PNG", (600, 300), "RGB", (20, 120, 220))
+    data_url = make_image_data_url(raw, max_side=200, quality=75)
+    assert data_url.startswith("data:image/jpeg;base64,")
+    assert normalize_image_data_url(data_url) == data_url
+    assert len(data_url) < len(raw) + 100
+
+    encoded = data_url.split(",", 1)[1]
+    with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+        assert image.format == "JPEG"
+        assert image.mode == "RGB"
+        assert max(image.size) <= 200
+        assert image.size == (200, 100)
+
+
+def test_make_image_data_url_flattens_transparency_on_white():
+    from PIL import Image
+
+    raw = _test_image_bytes("PNG", (8, 8), "RGBA", (255, 0, 0, 0))
+    data_url = make_image_data_url(raw, max_side=32)
+    encoded = data_url.split(",", 1)[1]
+    with Image.open(io.BytesIO(base64.b64decode(encoded))) as image:
+        red, green, blue = image.getpixel((0, 0))
+        assert min(red, green, blue) >= 245
+
+
+def test_make_image_data_url_fits_max_bytes():
+    import random
+
+    from PIL import Image
+
+    rng = random.Random(1234)
+    raw = Image.frombytes("RGB", (400, 300), rng.randbytes(400 * 300 * 3)).tobytes()
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (400, 300), raw).save(buffer, format="PNG")
+    data_url = make_image_data_url(buffer.getvalue(), max_side=400, quality=80, max_bytes=20_000)
+    assert normalize_image_data_url(data_url) == data_url
+    assert len(base64.b64decode(data_url.split(",", 1)[1])) <= 20_000
+
+
+def test_make_image_data_url_reports_heic_and_invalid_input():
+    heic = b"\x00\x00\x00\x18ftypheic" + b"\x00" * 32
+    with pytest.raises(ValueError, match="HEIC"):
+        make_image_data_url(heic)
+    with pytest.raises(ValueError):
+        make_image_data_url(b"not-an-image")
+    with pytest.raises(ValueError):
+        make_image_data_url(b"")
+    with pytest.raises(ValueError):
+        make_image_data_url(b"x" * 11, max_input_bytes=10)
+    with pytest.raises(ValueError):
+        make_image_data_url(_test_image_bytes(), max_side=0)
+
+
+def test_message_text_for_send_uses_caption_or_photo_fallback():
+    payload = base64.b64encode(b"image").decode("ascii")
+    image = f"data:image/jpeg;base64,{payload}"
+    assert message_text_for_send("  Привет  ", image) == "Привет"
+    assert message_text_for_send("", image) == IMAGE_TEXT_FALLBACK == "Фото"
+    assert message_text_for_send("   ", image) == IMAGE_TEXT_FALLBACK
+    assert message_text_for_send("", None) == ""
+    assert message_text_for_send("", "data:image/jpeg;base64,!!!") == ""
+    assert message_text_for_send(None, image) == IMAGE_TEXT_FALLBACK
+
+
+def test_notification_text_with_image_caption_and_fallback():
+    title, body = notification_text(
+        {"user": "Аня", "text": "Фото", "image": "data:image/jpeg;base64,aW1hZ2U="},
+        chat_id="peer1",
+    )
+    assert title == "Аня"
+    assert body == "Фото"
+
+    title, body = notification_text(
+        {"user": "Аня", "text": "Закат на море", "image": "data:image/jpeg;base64,aW1hZ2U="},
+        chat_id="global",
+    )
+    assert title == "Аня · Общий чат"
+    assert body == "Закат на море"

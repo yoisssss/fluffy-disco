@@ -45,7 +45,7 @@ jobs:
       - name: Build Web
         run: |
           cp src/main_web.py src/main.py
-          pip install flet[all] flet-notifications pyrebase4 cryptography pycryptodome
+          pip install flet[all] flet-notifications pillow pyrebase4 cryptography pycryptodome
           flet build web --yes --base-url /fluffy-disco/ --route-url-strategy hash
 
       - name: Add loading spinner

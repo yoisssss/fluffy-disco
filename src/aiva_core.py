@@ -6,8 +6,10 @@
 """
 from __future__ import annotations
 
+import base64
 import datetime
 import hashlib
+import io
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -125,8 +127,168 @@ REACTION_EMOJIS = {
 
 REPLY_PREVIEW_LIMIT = 120
 
+# Картинки храним прямо в сообщении RTDB как сжатый JPEG в base64 (data URL),
+# чтобы не заводить отдельное хранилище/бэкенд. Текст сообщения при этом
+# остаётся непустым (подпись или «Фото») для правил, цитат и уведомлений.
+IMAGE_TEXT_FALLBACK = "Фото"
+IMAGE_MAX_SIDE = 1024
+IMAGE_JPEG_QUALITY = 72
+IMAGE_MAX_BYTES = 160_000
+IMAGE_MAX_INPUT_BYTES = 12_000_000
+IMAGE_MAX_DATA_URL_CHARS = 300_000
+IMAGE_DATA_URL_RE = re.compile(
+    r"^data:image/(?:jpeg|jpg|png|webp|gif|bmp);base64,([A-Za-z0-9+/]+={0,2})$"
+)
+
 PRESENCE_TTL_MS = 45_000
 PRESENCE_HEARTBEAT_SECONDS = 15
+
+
+def _guess_image_mime(raw: bytes) -> str:
+    """Определяет MIME по сигнатуре файла (нужно только как fallback без Pillow)."""
+    if raw.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if raw.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if raw.startswith(b"BM"):
+        return "image/bmp"
+    if len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def _is_heic(raw: bytes) -> bool:
+    """True для HEIC/HEIF-контейнера (iPhone по умолчанию сохраняет фото так)."""
+    if len(raw) < 12 or raw[4:8] != b"ftyp":
+        return False
+    return raw[8:12] in {b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1", b"heif"}
+
+
+def normalize_image_data_url(raw: Any, max_chars: int = IMAGE_MAX_DATA_URL_CHARS) -> str | None:
+    """Проверяет data URL изображения для сообщения и возвращает его или ``None``."""
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or max_chars <= 0 or len(value) > max_chars:
+        return None
+    match = IMAGE_DATA_URL_RE.fullmatch(value)
+    if not match:
+        return None
+    payload = match.group(1)
+    # Длина base64 может быть без паддинга, но не 1 mod 4; с '=' — строго кратна 4.
+    if len(payload) % 4 == 1 or ("=" in payload and len(payload) % 4 != 0):
+        return None
+    return value
+
+
+def make_image_data_url(
+    raw: bytes,
+    *,
+    max_side: int = IMAGE_MAX_SIDE,
+    quality: int = IMAGE_JPEG_QUALITY,
+    max_bytes: int = IMAGE_MAX_BYTES,
+    max_input_bytes: int = IMAGE_MAX_INPUT_BYTES,
+) -> str:
+    """Сжимает выбранное изображение в JPEG data URL для отправки в RTDB.
+
+    Использует Pillow (есть в Android/iOS/Web сборках): поворачивает по EXIF,
+    убирает прозрачность на белом фоне, уменьшает сторону до ``max_side`` и
+    подбирает качество так, чтобы уложиться в ``max_bytes``.
+    """
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("Не удалось прочитать изображение.")
+    raw = bytes(raw)
+    if not raw:
+        raise ValueError("Файл изображения пустой.")
+    if len(raw) > max_input_bytes:
+        limit_mb = max(1, int(max_input_bytes // 1_000_000))
+        raise ValueError(f"Изображение слишком большое (максимум {limit_mb} МБ).")
+    if max_side <= 0 or max_bytes <= 0:
+        raise ValueError("Некорректные параметры сжатия изображения.")
+    quality = max(1, min(100, int(quality)))
+
+    try:
+        from PIL import Image, ImageOps
+    except Exception:
+        mime = _guess_image_mime(raw)
+        if not mime:
+            raise ValueError("Не удалось распознать изображение. Выберите JPEG, PNG, WebP, GIF или BMP.")
+        if len(raw) > max_bytes:
+            raise ValueError("Не удалось сжать изображение: обработка изображений недоступна.")
+        encoded = base64.b64encode(raw).decode("ascii")
+        return f"data:{mime};base64,{encoded}"
+
+    try:
+        with Image.open(io.BytesIO(raw)) as source:
+            source.seek(0)
+            source.load()
+            image = ImageOps.exif_transpose(source)
+            if image is source:
+                image = source.copy()
+    except Exception as ex:
+        if _is_heic(raw):
+            raise ValueError(
+                "Формат HEIC/HEIF пока не поддерживается — сохраните фото как JPEG или выберите другое изображение."
+            ) from ex
+        raise ValueError("Не удалось обработать изображение. Выберите JPEG, PNG, WebP, GIF или BMP.") from ex
+
+    try:
+        has_alpha = image.mode in ("RGBA", "LA") or (
+            image.mode == "P" and "transparency" in image.info
+        )
+        if has_alpha:
+            rgba = image.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, (255, 255, 255))
+            flat.paste(rgba, mask=rgba.split()[-1])
+            image = flat
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+
+        width, height = image.size
+        if width <= 0 or height <= 0:
+            raise ValueError("Некорректный размер изображения.")
+        if max(width, height) > max_side:
+            scale = max_side / float(max(width, height))
+            new_size = (max(1, round(width * scale)), max(1, round(height * scale)))
+            resampling = getattr(Image, "Resampling", Image).LANCZOS
+            image = image.resize(new_size, resampling)
+
+        resampling = getattr(Image, "Resampling", Image).LANCZOS
+        current = image
+        for _ in range(7):
+            q = quality
+            while q >= 30:
+                buffer = io.BytesIO()
+                current.save(buffer, format="JPEG", quality=q, optimize=True)
+                data = buffer.getvalue()
+                if len(data) <= max_bytes:
+                    encoded = base64.b64encode(data).decode("ascii")
+                    result = f"data:image/jpeg;base64,{encoded}"
+                    normalized = normalize_image_data_url(result)
+                    if normalized is None:
+                        raise ValueError("Сжатое изображение получилось некорректным.")
+                    return normalized
+                q -= 10
+            next_size = (max(1, int(current.width * 0.8)), max(1, int(current.height * 0.8)))
+            if next_size == current.size:
+                break
+            current = current.resize(next_size, resampling)
+    except ValueError:
+        raise
+    except Exception as ex:
+        raise ValueError("Не удалось сжать изображение.") from ex
+
+    raise ValueError("Не удалось сжать изображение до допустимого размера. Выберите фото поменьше.")
+
+
+def message_text_for_send(text: Any, image: Any = None) -> str:
+    """Текст сообщения: подпись пользователя или «Фото» для картинки без подписи."""
+    value = str(text or "").strip()
+    if value:
+        return value
+    return IMAGE_TEXT_FALLBACK if normalize_image_data_url(image) else ""
 
 
 def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:

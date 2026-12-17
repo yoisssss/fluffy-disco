@@ -12,6 +12,7 @@ import time
 from pyodide.http import pyfetch
 
 from aiva_core import (
+    IMAGE_TEXT_FALLBACK,
     PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
     admin_session_payload,
@@ -20,11 +21,14 @@ from aiva_core import (
     is_temp_email,
     is_valid_email,
     is_verify_request_approved,
+    make_image_data_url,
     make_reply_payload,
     message_reaction_path,
+    message_text_for_send,
     messages_path,
     new_incoming_messages,
     normalize_email,
+    normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
     notification_text,
@@ -176,6 +180,9 @@ def main(page: ft.Page):
             _register_page_service(_notify_svc)
         except Exception as ex:
             log.warning("flet-notifications недоступен: %s", ex)
+
+    image_picker = ft.FilePicker()
+    _register_page_service(image_picker)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -1033,6 +1040,40 @@ def main(page: ft.Page):
             chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
             new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
+            attach_button = ft.IconButton(
+                icon=ft.Icons.IMAGE_OUTLINED,
+                tooltip="Прикрепить изображение",
+                action=ft.PickFiles(
+                    image_picker,
+                    file_type=ft.FilePickerFileType.IMAGE,
+                    allow_multiple=False,
+                    with_data=True,
+                    compression_quality=80,
+                ),
+            )
+            pending_image = None
+            image_preview_image = ft.Image(
+                src="",
+                width=64,
+                height=64,
+                fit=ft.BoxFit.COVER,
+                border_radius=8,
+            )
+            image_preview_text = ft.Text("", size=12)
+            image_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    image_preview_image,
+                    ft.Container(content=image_preview_text, expand=True),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Убрать изображение",
+                        on_click=lambda e: clear_pending_image(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
 
             presence_task = None
             presence_stopped = False
@@ -1084,6 +1125,45 @@ def main(page: ft.Page):
                 reply_text.value = ""
                 reply_bar.visible = False
                 page.update()
+
+            def _reset_pending_image():
+                nonlocal pending_image
+                pending_image = None
+                image_preview.visible = False
+                image_preview_image.src = ""
+                image_preview_text.value = ""
+
+            def clear_pending_image(e=None):
+                _reset_pending_image()
+                page.update()
+
+            async def on_image_picked(e):
+                nonlocal pending_image
+                files = getattr(e, "files", None) or []
+                if not files:
+                    return
+                picked = files[0]
+                chat_id = active_chat_id
+                try:
+                    raw = getattr(picked, "bytes", None)
+                    if not raw:
+                        raise ValueError("Не удалось прочитать выбранный файл.")
+                    data_url = make_image_data_url(raw)
+                except Exception as ex:
+                    log.debug("image pick: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось обработать изображение."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if not chat_id or active_chat_id != chat_id:
+                    return
+                pending_image = data_url
+                image_preview_image.src = data_url
+                image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
+                image_preview.visible = True
+                page.update()
+
+            image_picker.on_result = lambda e: page.run_task(on_image_picked, e)
 
             def start_reply(message_id, user, text):
                 nonlocal reply_target
@@ -1161,12 +1241,23 @@ def main(page: ft.Page):
                         border=ft.Border.only(left=ft.BorderSide(2, txt_color)),
                         padding=ft.Padding.only(left=6, top=2, bottom=2),
                     ))
-                content_controls.append(ft.Text(data.get('text', ''), size=16, color=txt_color, no_wrap=False))
+                img_src = normalize_image_data_url(data.get('image'))
+                if img_src:
+                    content_controls.append(ft.Image(
+                        src=img_src,
+                        width=260,
+                        fit=ft.BoxFit.CONTAIN,
+                        border_radius=10,
+                        error_content=ft.Text("Не удалось показать изображение", size=12, color=txt_color),
+                    ))
+                text_value = str(data.get('text') or '')
+                if text_value and not (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK):
+                    content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
                 content_controls.append(ft.Row([
                     ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
                     ft.IconButton(
                         icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
-                        on_click=lambda e, mid=msg_id, u=nick, t=data.get('text', ''): start_reply(mid, u, t),
+                        on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
                     ),
                     ft.PopupMenuButton(
                         icon=ft.Icons.ADD_REACTION, icon_size=16, tooltip="Реакция",
@@ -1269,6 +1360,7 @@ def main(page: ft.Page):
                 reply_target = None
                 reply_text.value = ""
                 reply_bar.visible = False
+                _reset_pending_image()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -1313,6 +1405,7 @@ def main(page: ft.Page):
                                 m.get('_id'), m.get('uid'), m.get('user'),
                                 (users_map.get(m.get('uid')) or {}).get('display_name'),
                                 m.get('text'), m.get('timestamp'),
+                                normalize_image_data_url(m.get('image')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -1340,17 +1433,27 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target
+                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
-                if not new_message.value.strip(): return
+                text_value = (new_message.value or "").strip()
+                image_to_send = pending_image
+                if not message_text_for_send(text_value, image_to_send): return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
                 if await maintenance_kick():
                     send_in_flight = False
                     return
                 try:
-                    data = {"user": current_name, "uid": current_uid, "email": current_email, "text": new_message.value.strip(), "timestamp": utc_now_iso()}
+                    data = {
+                        "user": current_name,
+                        "uid": current_uid,
+                        "email": current_email,
+                        "text": message_text_for_send(text_value, image_to_send),
+                        "timestamp": utc_now_iso(),
+                    }
+                    if image_to_send:
+                        data["image"] = image_to_send
                     if reply_target:
                         data["reply_to"] = dict(reply_target)
                     await post_req(f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
@@ -1358,6 +1461,8 @@ def main(page: ft.Page):
                     reply_target = None
                     reply_text.value = ""
                     reply_bar.visible = False
+                    if pending_image == image_to_send:
+                        _reset_pending_image()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
@@ -1700,7 +1805,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, ft.Row([new_message, send_button])], spacing=4, tight=True), padding=10)
+                ft.Container(content=ft.Column([reply_bar, image_preview, ft.Row([attach_button, new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 

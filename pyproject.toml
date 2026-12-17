@@ -1,9 +1,10 @@
 [project]
 name = "messenger"
-version = "beta-0.2.6"
+version = "beta-0.2.7"
 dependencies = [
     "flet",
     "flet-notifications",
+    "pillow",
     "pyrebase4",
     "cryptography",
     "pycryptodome"
@@ -23,6 +24,9 @@ dependencies = ["flet-apk-installer"]
 
 [tool.flet.ios]
 bundle_id = "com.yoisss.messenger"
+
+[tool.flet.ios.info]
+NSPhotoLibraryUsageDescription = "Aiva использует доступ к фото, чтобы отправлять изображения в чат."
 
 [tool.flet.android.boot_screen.flet]
 theme_mode = "dark"

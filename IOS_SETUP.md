@@ -44,7 +44,7 @@ AltStore/AltServer) или платный Apple Developer (дольше).
 подключение к Apple ID активно.
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.2.6` → `0.2.6`.
+  `beta-0.2.7` → `0.2.7`.
 - Номер сборки (build number) — номер запуска GitHub Actions.
 - `/settings/version` в Firebase не меняется (`beta-0.2.0`).
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
@@ -78,8 +78,8 @@ Apple Developer Program (99 $/год) и секреты репозитория.
 | `IOS_SIGNING_CERTIFICATE_PASSWORD` | да (для подписи) | пароль от `.p12` |
 | `IOS_PROVISIONING_PROFILE_B64` | да (для подписи) | `.mobileprovision` в base64 |
 | `IOS_TEAM_ID` | да (для подписи) | Team ID из Apple Developer Account |
-| `IOS_EXPORT_METHOD` | нет | метод экспорта Xcode, по умолчанию `app-store-connect`; для Ad Hoc — `release-testing` |
-| `IOS_SIGNING_CERTIFICATE` | нет | имя сертификата, по умолчанию `Apple Distribution` |
+| `IOS_EXPORT_METHOD` | нет | метод экспорта Xcode, по умолчанию `app-store-connect`; для Ad Hoc — `release-testing`, для In-House (Enterprise) профиля — `enterprise` |
+| `IOS_SIGNING_CERTIFICATE` | нет | имя сертификата, по умолчанию `Apple Distribution`; для In-House это может быть `iPhone Distribution: ...` |
 
 Получить base64 в PowerShell:
 
