@@ -51,6 +51,9 @@ jobs:
       - name: Add loading spinner
         run: python3 add_spinner.py
 
+      - name: Add PWA metadata
+        run: python3 add_pwa.py
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

@@ -28,6 +28,11 @@ bundle_id = "com.nonghyup.nheconomy.mdm"
 [tool.flet.ios.info]
 NSPhotoLibraryUsageDescription = "Aiva использует доступ к фото, чтобы отправлять изображения в чат."
 
+[tool.flet.web]
+pwa_background_color = "#000000"
+pwa_theme_color = "#000000"
+pwa_short_name = "Aiva"
+
 [tool.flet.android.boot_screen.flet]
 theme_mode = "dark"
 

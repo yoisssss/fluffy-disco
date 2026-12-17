@@ -1,18 +1,20 @@
-# Сборка iOS IPA
+# Сборка iOS IPA и веб-ярлык (PWA)
 
 Android-сборка APK остаётся без изменений (`.github/workflows/build.yml`).
-Дополнительно `.github/workflows/build-ios.yml` автоматически собирает `.ipa` на
-`macos-latest` при каждом push в `main` (и запускается вручную через **Run workflow**).
 
-## Что получается
+## iOS: неподписанный IPA
 
-В артефактах запуска GitHub Actions (`Build iOS IPA` → `aiva-ios-ipa`) лежит
-файл `aiva-ios-unsigned.ipa` или подписанный `.ipa`, если в репозитории настроены
-секреты подписи Apple.
+`.github/workflows/build-ios.yml` при каждом push в `main` (и вручную через
+**Run workflow**) собирает **неподписанный** IPA на `macos-latest`:
 
-Кроме того, собранный `.ipa` автоматически прикрепляется к тому же GitHub
-Release, в котором лежит Android APK. В одном релизе всегда два файла:
-`messenger.apk` и `aiva-ios.ipa`.
+1. `flet build ipa` запускается без параметров подписи (`--no-codesign`),
+   секреты сертификата workflow не использует.
+2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
+3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
+   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.2.7`) и
+   `CFBundleVersion`.
+4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
+   Release, что и Android APK, под именем `aiva-ios.ipa`.
 
 Постоянная ссылка на IPA из последнего релиза:
 
@@ -20,120 +22,68 @@ Release, в котором лежит Android APK. В одном релизе в
 https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-ios.ipa
 ```
 
-Она всегда ведёт на самую свежую сборку, потому что IPA и APK публикуются
-вместе. Ссылка на конкретную сборку выглядит так:
-`https://github.com/LevMinecraft/fluffy-disco/releases/download/v139/aiva-ios.ipa`
+Ссылка на конкретную сборку:
+`https://github.com/LevMinecraft/fluffy-disco/releases/download/v143/aiva-ios.ipa`
 (номер релиза меняется с каждой сборкой).
 
-### Как установить через AltStore (iPhone у друга)
+### Как установить неподписанный IPA на iPhone
 
-AltStore сам подписывает приложение через Apple ID, поэтому тип сертификата не
-важен — подойдёт бесплатный Apple ID (подпись на 7 дней, обновляется через
-AltStore/AltServer) или платный Apple Developer (дольше).
+Сам по себе неподписанный IPA не устанавливается на iPhone. Его нужно
+переподписать на устройстве или ПК с помощью Apple ID:
 
-1. Друг открывает ссылку выше в Safari на iPhone и сохраняет `aiva-ios.ipa` в
-   «Файлы».
-2. Открывает AltStore → **My Apps** → **+** и выбирает сохранённый
-   `aiva-ios.ipa`.
-3. Если AltStore просит подключение к AltServer — запустить AltServer на ПК в
-   той же сети (или подключить iPhone кабелем) и повторить установку.
-4. При первом запуске: **Настройки → Основные → VPN и управление устройством**
-   → доверять профилю разработчика.
+- **AltStore / SideStore** — установить AltStore (или SideStore) на iPhone,
+  открыть **My Apps → +**, выбрать сохранённый `aiva-ios.ipa` и войти своим
+  Apple ID. Для AltStore может понадобиться AltServer на ПК в той же сети или
+  подключение кабелем.
+- **Sideloadly** на Windows — подключить iPhone, перетащить `aiva-ios.ipa`,
+  указать Apple ID и нажать Start.
+- При первом запуске: **Настройки → Основные → VPN и управление устройством**
+  → доверять профилю разработчика.
 
-Подпись обновляется в AltStore (вручную или через AltServer по Wi‑Fi), пока
-подключение к Apple ID активно.
+Бесплатный Apple ID даёт персональную подпись на 7 дней; затем приложение нужно
+переподписать/обновить через AltStore/SideStore/Sideloadly. Платный Apple
+Developer Program позволяет подписывать дольше (Ad Hoc/TestFlight/App Store).
+
+Секреты `IOS_SIGNING_CERTIFICATE_B64`, `IOS_SIGNING_CERTIFICATE_PASSWORD`,
+`IOS_PROVISIONING_PROFILE_B64`, `IOS_TEAM_ID`, `IOS_EXPORT_METHOD`,
+`IOS_SIGNING_CERTIFICATE` могут оставаться в настройках GitHub, но текущий
+workflow их не читает и подпись не выполняет. Приложенный ранее сертификат
+отозван Apple (OCSP `revoked`), поэтому автоматическая подпись была убрана.
+
+### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
   `beta-0.2.7` → `0.2.7`.
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase не меняется (`beta-0.2.0`).
+- `/settings/version` в Firebase не меняется (`beta-0.2.6`).
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
-  при новой версии показывается сообщение об обновлении через App Store/TestFlight.
+  при новой версии показывается сообщение об обновлении.
 
-## Неподписанный IPA
+## PWA и ярлык сайта на iPhone
 
-Если Apple-секреты не заданы, workflow собирает Xcode Archive без подписи
-и упаковывает приложение в `aiva-ios-unsigned.ipa`.
+`.github/workflows/deploy-web.yml` собирает веб-версию и публикует её на
+GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`.
 
-Такой файл **нельзя установить на iPhone напрямую**. Его можно переподписать на
-Windows через Sideloadly/AltStore с помощью Apple ID (бесплатная подпись живёт
-7 дней и требует периодической переустановки) или использовать для проверки
-структуры сборки.
+После сборки `add_pwa.py`:
 
-## Подписанный IPA (Apple Developer)
+- проверяет `manifest.json` и иконки (192×192, 512×512 и maskable), задаёт
+  `display: standalone`, `start_url`/`scope` для `/fluffy-disco/`, чёрные
+  `background_color` и `theme_color`, `short_name: Aiva`;
+- создаёт из иконки приложения `icons/apple-touch-icon-180.png` (180×180, без
+  прозрачности) и подключает её;
+- добавляет в `index.html` метатеги `theme-color`,
+  `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`,
+  `apple-mobile-web-app-title` и ссылку на manifest;
+- создаёт `sw.js` с network-only обработчиком (без precache) и регистрирует его,
+  чтобы после обновлений сайта не залипала старая версия из кеша.
 
-Для установки на iPhone через TestFlight/App Store или Ad Hoc нужен платный
-Apple Developer Program (99 $/год) и секреты репозитория.
-Если заданы `IOS_SIGNING_CERTIFICATE_B64`, `IOS_PROVISIONING_PROFILE_B64` и
-`IOS_TEAM_ID`, workflow автоматически импортирует сертификат и профиль в keychain
-и собирает подписанный `.ipa`.
+Как добавить ярлык на iPhone:
 
-### Секреты GitHub
+1. Открыть `https://levminecraft.github.io/fluffy-disco/` в **Safari**.
+2. Нажать **Поделиться** → **На экран «Домой»**.
+3. Оставить имя **Aiva** и нажать **Добавить**.
 
-Добавить в **Settings → Secrets and variables → Actions**:
-
-| Секрет | Обязателен | Что содержит |
-| --- | --- | --- |
-| `IOS_SIGNING_CERTIFICATE_B64` | да (для подписи) | `.p12` сертификат Apple Distribution в base64 |
-| `IOS_SIGNING_CERTIFICATE_PASSWORD` | да (для подписи) | пароль от `.p12` |
-| `IOS_PROVISIONING_PROFILE_B64` | да (для подписи) | `.mobileprovision` в base64 |
-| `IOS_TEAM_ID` | да (для подписи) | Team ID из Apple Developer Account |
-| `IOS_EXPORT_METHOD` | нет | метод экспорта Xcode, по умолчанию `app-store-connect`; для Ad Hoc — `release-testing`, для In-House (Enterprise) профиля — `enterprise` |
-| `IOS_SIGNING_CERTIFICATE` | нет | имя сертификата, по умолчанию `Apple Distribution`; для In-House это может быть `iPhone Distribution: ...` |
-
-Получить base64 в PowerShell:
-
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\cert.p12")) | Set-Clipboard
-```
-
-Или через `gh`:
-
-```powershell
-gh secret set IOS_SIGNING_CERTIFICATE_B64 --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\cert.p12")))
-gh secret set IOS_SIGNING_CERTIFICATE_PASSWORD
-gh secret set IOS_PROVISIONING_PROFILE_B64 --body ([Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\profile.mobileprovision")))
-gh secret set IOS_TEAM_ID
-```
-
-### Автоматические проверки подписи
-
-Workflow проверяет подпись в два этапа:
-
-1. **До сборки (`Preflight check iOS signing certificate and profile`):**
-   - `.p12` открывается паролем, содержит приватный ключ и сертификат;
-   - срок действия сертификата не истёк, OU совпадает с `IOS_TEAM_ID`, а CN — с
-     `IOS_SIGNING_CERTIFICATE`; статус отзыва проверяется через Apple OCSP
-     (отозванный сертификат отклоняется до сборки);
-   - provisioning profile не истёк, его Team ID совпадает с `IOS_TEAM_ID`, а
-     `application-identifier` покрывает `com.nonghyup.nheconomy.mdm`;
-   - после импорта в keychain есть валидная signing identity для настроенного
-     сертификата.
-2. **После сборки (`Verify IPA`)** для подписанного IPA:
-   - проверяются структура архива, `Info.plist` (`CFBundleIdentifier` и
-     `CFBundleShortVersionString`), наличие `_CodeSignature/CodeResources`;
-   - встроенный `embedded.mobileprovision` совпадает по UUID с установленным
-     профилем и покрывает bundle ID;
-   - `codesign --verify --deep --strict` подтверждает целостность подписи;
-   - `Identifier`, `TeamIdentifier` и `Authority` соответствуют приложению,
-     команде и сертификату;
-   - entitlements приложения содержат ожидаемый `application-identifier`.
-
-### Где взять сертификат и профиль
-
-1. Оформить Apple Developer Program.
-2. В Apple Developer → Certificates, Identifiers & Profiles создать App ID
-   `com.nonghyup.nheconomy.mdm` (iOS bundle ID; Android-приложение остаётся
-   `com.yoisss.messenger`).
-3. Создать сертификат **Apple Distribution** или **iPhone Distribution**
-   (In-House/Enterprise) и экспортировать его из Keychain Access (на Mac) в `.p12`
-   с паролем.
-4. Создать provisioning profile для App ID `com.nonghyup.nheconomy.mdm`
-   (App Store Connect для TestFlight/App Store, Ad Hoc для `release-testing` или
-   In-House/Enterprise для `enterprise`).
-5. Добавить секреты выше и запустить workflow (или сделать push в `main`).
-
-Готовый `.ipa` появится в артефакте `aiva-ios-ipa` и в общем релизе вместе
-с APK (файл `aiva-ios.ipa`). Для TestFlight его можно загрузить через приложение
-**Transporter** на macOS или позже добавить автоматическую загрузку в
-App Store Connect по API-ключу.
+Появится отдельная иконка Aiva, запускающая сайт в полноэкранном
+standalone-режиме. Ограничения: веб-версии нужен интернет, а фоновые
+уведомления в PWA работают иначе, чем у нативного приложения; это дополнение,
+а не замена подписанному IPA/TestFlight.
