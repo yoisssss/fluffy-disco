@@ -76,30 +76,132 @@ jobs:
             echo "iOS signing secrets not configured: building unsigned IPA artifact"
           fi
 
-      - name: Install iOS signing certificate and profile
+      - name: Preflight check iOS signing certificate and profile
         if: steps.signing.outputs.signed == 'true'
         env:
           IOS_SIGNING_CERTIFICATE_B64: ${{ secrets.IOS_SIGNING_CERTIFICATE_B64 }}
           IOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
           IOS_PROVISIONING_PROFILE_B64: ${{ secrets.IOS_PROVISIONING_PROFILE_B64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_SIGNING_CERTIFICATE: ${{ secrets.IOS_SIGNING_CERTIFICATE }}
+          IOS_BUNDLE_ID: com.nonghyup.nheconomy.mdm
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/ios_distribution.p12"
+          PROFILE_PATH="$RUNNER_TEMP/ios_profile.mobileprovision"
+          PROFILE_PLIST="$RUNNER_TEMP/ios_profile.plist"
+          CERT_PATH="$CERT_PATH" python3 -c "import base64, os; open(os.environ['CERT_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_SIGNING_CERTIFICATE_B64']))"
+          PROFILE_PATH="$PROFILE_PATH" python3 -c "import base64, os; open(os.environ['PROFILE_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_PROVISIONING_PROFILE_B64']))"
+          test -s "$CERT_PATH"
+          test -s "$PROFILE_PATH"
+
+          CERT_PATH="$CERT_PATH" IOS_TEAM_ID="$IOS_TEAM_ID" python3 - <<'PY'
+          import os, sys
+          from datetime import datetime, timezone
+          from cryptography.hazmat.primitives.serialization import pkcs12
+          from cryptography.x509.oid import NameOID
+
+          password = os.environ.get('IOS_SIGNING_CERTIFICATE_PASSWORD', '').rstrip('\r\n')
+          if not password:
+              sys.exit('IOS_SIGNING_CERTIFICATE_PASSWORD is empty')
+          raw = open(os.environ['CERT_PATH'], 'rb').read()
+          try:
+              key, cert, _ = pkcs12.load_key_and_certificates(raw, password.encode('utf-8'))
+          except Exception as exc:
+              sys.exit(f'Failed to open .p12 with the configured password ({type(exc).__name__})')
+          if key is None or cert is None:
+              sys.exit('.p12 does not contain both a private key and a certificate')
+          if hasattr(cert, 'not_valid_before_utc'):
+              not_before, not_after = cert.not_valid_before_utc, cert.not_valid_after_utc
+          else:
+              not_before = cert.not_valid_before.replace(tzinfo=timezone.utc)
+              not_after = cert.not_valid_after.replace(tzinfo=timezone.utc)
+          now = datetime.now(timezone.utc)
+          if not_before > now or not_after <= now:
+              sys.exit(f'Signing certificate is outside its validity period ({not_before.isoformat()} - {not_after.isoformat()})')
+          team = os.environ['IOS_TEAM_ID']
+          ous = [a.value for a in cert.subject.get_attributes_for_oid(NameOID.ORGANIZATIONAL_UNIT_NAME)]
+          if team not in ous:
+              sys.exit(f'Signing certificate OU does not match IOS_TEAM_ID ({ous})')
+          cns = [a.value for a in cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)]
+          if not cns:
+              sys.exit('Signing certificate has no Common Name')
+          configured = os.environ.get('IOS_SIGNING_CERTIFICATE', '').strip()
+          if configured and configured not in cns:
+              sys.exit(f'IOS_SIGNING_CERTIFICATE does not match certificate CN ({cns[0]})')
+          print(f'Certificate preflight OK: CN={cns[0]}, valid until {not_after.isoformat()}, private key present')
+          PY
+
+          security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"
+          PROFILE_PLIST="$PROFILE_PLIST" IOS_TEAM_ID="$IOS_TEAM_ID" IOS_BUNDLE_ID="$IOS_BUNDLE_ID" python3 - <<'PY'
+          import os, plistlib, sys
+          from datetime import datetime, timezone
+
+          with open(os.environ['PROFILE_PLIST'], 'rb') as f:
+              profile = plistlib.load(f)
+          team = os.environ['IOS_TEAM_ID']
+          bundle_id = os.environ['IOS_BUNDLE_ID']
+          expiration = profile.get('ExpirationDate')
+          if not isinstance(expiration, datetime):
+              sys.exit('Provisioning profile has no ExpirationDate')
+          if expiration.tzinfo is None:
+              expiration = expiration.replace(tzinfo=timezone.utc)
+          if expiration <= datetime.now(timezone.utc):
+              sys.exit(f'Provisioning profile expired at {expiration.isoformat()}')
+          teams = profile.get('TeamIdentifier') or []
+          if team not in teams:
+              sys.exit(f'Provisioning profile TeamIdentifier does not match IOS_TEAM_ID ({teams})')
+          app_id = (profile.get('Entitlements') or {}).get('application-identifier', '')
+          if app_id not in (f'{team}.{bundle_id}', f'{team}.*'):
+              sys.exit(f'Provisioning profile App ID {app_id!r} does not cover {team}.{bundle_id}')
+          uuid = profile.get('UUID')
+          if not uuid:
+              sys.exit('Provisioning profile has no UUID')
+          print(f'Provisioning profile preflight OK: UUID={uuid}, team={team}, app-id={app_id}, expires={expiration.isoformat()}')
+          PY
+
+          UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+          echo "IOS_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+
+      - name: Install iOS signing certificate and profile
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          IOS_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.IOS_SIGNING_CERTIFICATE_PASSWORD }}
+          IOS_SIGNING_CERTIFICATE: ${{ secrets.IOS_SIGNING_CERTIFICATE }}
         run: |
           set -euo pipefail
           CERT_PATH="$RUNNER_TEMP/ios_distribution.p12"
           PROFILE_PATH="$RUNNER_TEMP/ios_profile.mobileprovision"
           KEYCHAIN_PATH="$RUNNER_TEMP/ios-signing.keychain-db"
-          CERT_PATH="$CERT_PATH" python3 -c "import base64, os; open(os.environ['CERT_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_SIGNING_CERTIFICATE_B64']))"
-          PROFILE_PATH="$PROFILE_PATH" python3 -c "import base64, os; open(os.environ['PROFILE_PATH'], 'wb').write(base64.b64decode(os.environ['IOS_PROVISIONING_PROFILE_B64']))"
+          if [ -e "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          PASSWORD=$(printf '%s' "${IOS_SIGNING_CERTIFICATE_PASSWORD:-}" | tr -d '\r\n')
+          if [ -z "$PASSWORD" ]; then
+            echo "IOS_SIGNING_CERTIFICATE_PASSWORD is empty" >&2
+            exit 1
+          fi
           security create-keychain -p "" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$IOS_SIGNING_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security import "$CERT_PATH" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple: -s -k "" "$KEYCHAIN_PATH" >/dev/null
           security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | tr -d '"')
           mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
-          UUID=$(security cms -D -i "$PROFILE_PATH" | /usr/libexec/PlistBuddy -c "Print :UUID" /dev/stdin)
-          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
-          echo "IOS_PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
-          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+          test -n "${IOS_PROFILE_UUID:-}"
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/$IOS_PROFILE_UUID.mobileprovision"
+          IDENTITIES=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH")
+          printf '%s\n' "$IDENTITIES"
+          if [ -n "${IOS_SIGNING_CERTIFICATE:-}" ] && ! printf '%s\n' "$IDENTITIES" | grep -F "$IOS_SIGNING_CERTIFICATE" >/dev/null; then
+            echo "Configured IOS_SIGNING_CERTIFICATE was not found among valid codesigning identities" >&2
+            exit 1
+          fi
+          COUNT=$(printf '%s\n' "$IDENTITIES" | awk '/valid identities found/ {print $1; exit}')
+          if [ "${COUNT:-0}" -lt 1 ]; then
+            echo "No valid codesigning identities found in keychain" >&2
+            exit 1
+          fi
+          echo "Keychain identity check OK: $COUNT valid identity(ies)"
 
       - name: Build signed iOS IPA
         if: steps.signing.outputs.signed == 'true'
@@ -170,10 +272,103 @@ jobs:
           PY
 
       - name: Verify IPA
+        env:
+          SIGNED: ${{ steps.signing.outputs.signed }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+          IOS_SIGNING_CERTIFICATE: ${{ secrets.IOS_SIGNING_CERTIFICATE }}
+          IOS_BUNDLE_ID: com.nonghyup.nheconomy.mdm
+          IOS_CF_VERSION: ${{ steps.version.outputs.ios_version }}
         run: |
           set -euo pipefail
           ls -lh build/ipa
-          test -n "$(find build/ipa -maxdepth 1 -name '*.ipa' -print -quit)"
+          IPA=$(find build/ipa -maxdepth 1 -name '*.ipa' -print -quit)
+          test -n "$IPA"
+          WORK="$RUNNER_TEMP/ipa-verify"
+          rm -rf "$WORK"
+          mkdir -p "$WORK"
+          ditto -x -k "$IPA" "$WORK"
+          APP=$(find "$WORK/Payload" -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$APP"
+          test -f "$APP/Info.plist"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
+          APP_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist")
+          APP_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist")
+          echo "IPA structure OK: app=$(basename "$APP"), bundle=$BUNDLE_ID, version=$APP_VERSION, build=$APP_BUILD"
+          if [ "$BUNDLE_ID" != "$IOS_BUNDLE_ID" ]; then
+            echo "Unexpected CFBundleIdentifier: $BUNDLE_ID (expected $IOS_BUNDLE_ID)" >&2
+            exit 1
+          fi
+          if [ "$APP_VERSION" != "$IOS_CF_VERSION" ]; then
+            echo "Unexpected CFBundleShortVersionString: $APP_VERSION (expected $IOS_CF_VERSION)" >&2
+            exit 1
+          fi
+
+          if [ "$SIGNED" = "true" ]; then
+            test -f "$APP/_CodeSignature/CodeResources"
+            test -f "$APP/embedded.mobileprovision"
+            security cms -D -i "$APP/embedded.mobileprovision" > "$WORK/embedded.plist"
+            EMBEDDED_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$WORK/embedded.plist")
+            echo "Embedded provisioning profile UUID: $EMBEDDED_UUID"
+            if [ "$EMBEDDED_UUID" != "${IOS_PROFILE_UUID:-}" ]; then
+              echo "Embedded provisioning profile UUID mismatch (expected ${IOS_PROFILE_UUID:-<unset>})" >&2
+              exit 1
+            fi
+            EMBEDDED_PLIST="$WORK/embedded.plist" IOS_TEAM_ID="$IOS_TEAM_ID" IOS_BUNDLE_ID="$IOS_BUNDLE_ID" python3 - <<'PY'
+          import os, plistlib, sys
+          from datetime import datetime, timezone
+
+          with open(os.environ['EMBEDDED_PLIST'], 'rb') as f:
+              profile = plistlib.load(f)
+          team = os.environ['IOS_TEAM_ID']
+          bundle_id = os.environ['IOS_BUNDLE_ID']
+          expiration = profile.get('ExpirationDate')
+          if not isinstance(expiration, datetime):
+              sys.exit('Embedded provisioning profile has no ExpirationDate')
+          if expiration.tzinfo is None:
+              expiration = expiration.replace(tzinfo=timezone.utc)
+          if expiration <= datetime.now(timezone.utc):
+              sys.exit(f'Embedded provisioning profile expired at {expiration.isoformat()}')
+          if team not in (profile.get('TeamIdentifier') or []):
+              sys.exit('Embedded provisioning profile TeamIdentifier mismatch')
+          app_id = (profile.get('Entitlements') or {}).get('application-identifier', '')
+          if app_id not in (f'{team}.{bundle_id}', f'{team}.*'):
+              sys.exit(f'Embedded provisioning profile App ID {app_id!r} does not cover {team}.{bundle_id}')
+          print(f'Embedded profile OK: team={team}, app-id={app_id}, expires={expiration.isoformat()}')
+          PY
+
+            codesign --verify --deep --strict --verbose=2 "$APP"
+            CODESIGN_INFO=$(codesign -dv --verbose=4 "$APP" 2>&1)
+            printf '%s\n' "$CODESIGN_INFO" | grep -E '^(Identifier|TeamIdentifier|Authority|Timestamp|Sealed Resources)' || true
+            if ! printf '%s\n' "$CODESIGN_INFO" | grep -Fx "Identifier=$IOS_BUNDLE_ID" >/dev/null; then
+              echo "codesign Identifier mismatch (expected $IOS_BUNDLE_ID)" >&2
+              exit 1
+            fi
+            if ! printf '%s\n' "$CODESIGN_INFO" | grep -Fx "TeamIdentifier=$IOS_TEAM_ID" >/dev/null; then
+              echo "codesign TeamIdentifier mismatch (expected $IOS_TEAM_ID)" >&2
+              exit 1
+            fi
+            if [ -n "${IOS_SIGNING_CERTIFICATE:-}" ] && ! printf '%s\n' "$CODESIGN_INFO" | grep -Fx "Authority=$IOS_SIGNING_CERTIFICATE" >/dev/null; then
+              echo "codesign Authority does not match IOS_SIGNING_CERTIFICATE" >&2
+              exit 1
+            fi
+            codesign -d --entitlements :- "$APP" > "$WORK/entitlements.plist"
+            ENTITLEMENTS_PLIST="$WORK/entitlements.plist" IOS_TEAM_ID="$IOS_TEAM_ID" IOS_BUNDLE_ID="$IOS_BUNDLE_ID" python3 - <<'PY'
+          import os, plistlib, sys
+
+          raw = open(os.environ['ENTITLEMENTS_PLIST'], 'rb').read()
+          if not raw.strip():
+              sys.exit('Signed app has no entitlements')
+          entitlements = plistlib.loads(raw)
+          expected = f"{os.environ['IOS_TEAM_ID']}.{os.environ['IOS_BUNDLE_ID']}"
+          actual = entitlements.get('application-identifier')
+          if actual != expected:
+              sys.exit(f'Entitlements application-identifier {actual!r} does not match {expected!r}')
+          print(f'App entitlements OK: application-identifier={actual}')
+          PY
+            echo "Signed IPA verification OK"
+          else
+            echo "Unsigned IPA verification OK (no codesigning checks)"
+          fi
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4

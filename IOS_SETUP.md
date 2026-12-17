@@ -96,6 +96,28 @@ gh secret set IOS_PROVISIONING_PROFILE_B64 --body ([Convert]::ToBase64String([IO
 gh secret set IOS_TEAM_ID
 ```
 
+### Автоматические проверки подписи
+
+Workflow проверяет подпись в два этапа:
+
+1. **До сборки (`Preflight check iOS signing certificate and profile`):**
+   - `.p12` открывается паролем, содержит приватный ключ и сертификат;
+   - срок действия сертификата не истёк, OU совпадает с `IOS_TEAM_ID`, а CN — с
+     `IOS_SIGNING_CERTIFICATE`;
+   - provisioning profile не истёк, его Team ID совпадает с `IOS_TEAM_ID`, а
+     `application-identifier` покрывает `com.nonghyup.nheconomy.mdm`;
+   - после импорта в keychain есть валидная signing identity для настроенного
+     сертификата.
+2. **После сборки (`Verify IPA`)** для подписанного IPA:
+   - проверяются структура архива, `Info.plist` (`CFBundleIdentifier` и
+     `CFBundleShortVersionString`), наличие `_CodeSignature/CodeResources`;
+   - встроенный `embedded.mobileprovision` совпадает по UUID с установленным
+     профилем и покрывает bundle ID;
+   - `codesign --verify --deep --strict` подтверждает целостность подписи;
+   - `Identifier`, `TeamIdentifier` и `Authority` соответствуют приложению,
+     команде и сертификату;
+   - entitlements приложения содержат ожидаемый `application-identifier`.
+
 ### Где взять сертификат и профиль
 
 1. Оформить Apple Developer Program.
