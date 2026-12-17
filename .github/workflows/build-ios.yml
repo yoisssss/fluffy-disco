@@ -96,10 +96,13 @@ jobs:
           test -s "$PROFILE_PATH"
 
           CERT_PATH="$CERT_PATH" IOS_TEAM_ID="$IOS_TEAM_ID" python3 - <<'PY'
-          import os, sys
+          import os, sys, time, urllib.request
           from datetime import datetime, timezone
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes, serialization
           from cryptography.hazmat.primitives.serialization import pkcs12
-          from cryptography.x509.oid import NameOID
+          from cryptography.x509 import ocsp
+          from cryptography.x509.oid import AuthorityInformationAccessOID, ExtensionOID, NameOID
 
           password = os.environ.get('IOS_SIGNING_CERTIFICATE_PASSWORD', '').rstrip('\r\n')
           if not password:
@@ -129,7 +132,69 @@ jobs:
           configured = os.environ.get('IOS_SIGNING_CERTIFICATE', '').strip()
           if configured and configured not in cns:
               sys.exit(f'IOS_SIGNING_CERTIFICATE does not match certificate CN ({cns[0]})')
-          print(f'Certificate preflight OK: CN={cns[0]}, valid until {not_after.isoformat()}, private key present')
+
+          ocsp_urls, ca_urls = [], []
+          try:
+              aia = cert.extensions.get_extension_for_oid(ExtensionOID.AUTHORITY_INFORMATION_ACCESS).value
+              for desc in aia:
+                  if desc.access_method == AuthorityInformationAccessOID.OCSP:
+                      ocsp_urls.append(desc.access_location.value)
+                  elif desc.access_method == AuthorityInformationAccessOID.CA_ISSUERS:
+                      ca_urls.append(desc.access_location.value)
+          except Exception:
+              pass
+          if not ocsp_urls or not ca_urls:
+              sys.exit('Signing certificate has no OCSP/AIA issuer URL')
+          issuer = None
+          last_exc = None
+          for url in ca_urls:
+              try:
+                  data = urllib.request.urlopen(url, timeout=20).read()
+                  try:
+                      issuer = x509.load_der_x509_certificate(data)
+                  except ValueError:
+                      issuer = x509.load_pem_x509_certificate(data)
+                  break
+              except Exception as exc:
+                  last_exc = exc
+          if issuer is None:
+              sys.exit(f'Could not download certificate issuer for OCSP check ({type(last_exc).__name__})')
+          if issuer.subject != cert.issuer:
+              sys.exit('Downloaded issuer certificate does not match signing certificate issuer')
+          response = None
+          last_exc = None
+          for _ in range(3):
+              for url in ocsp_urls:
+                  try:
+                      req = ocsp.OCSPRequestBuilder().add_certificate(cert, issuer, hashes.SHA1()).build()
+                      http_req = urllib.request.Request(
+                          url,
+                          data=req.public_bytes(serialization.Encoding.DER),
+                          headers={'Content-Type': 'application/ocsp-request', 'Accept': 'application/ocsp-response'},
+                      )
+                      parsed = ocsp.load_der_ocsp_response(urllib.request.urlopen(http_req, timeout=20).read())
+                      if parsed.response_status != ocsp.OCSPResponseStatus.SUCCESSFUL:
+                          last_exc = RuntimeError(f'OCSP status {parsed.response_status}')
+                          continue
+                      if parsed.serial_number != cert.serial_number:
+                          last_exc = RuntimeError('OCSP response serial mismatch')
+                          continue
+                      response = parsed
+                      break
+                  except Exception as exc:
+                      last_exc = exc
+              if response is not None:
+                  break
+              time.sleep(2)
+          if response is None:
+              sys.exit(f'Could not verify certificate revocation status via OCSP ({type(last_exc).__name__})')
+          if response.certificate_status == ocsp.OCSPCertStatus.REVOKED:
+              reason = response.revocation_reason.name if response.revocation_reason else 'unknown'
+              revoked_at = response.revocation_time_utc.isoformat() if response.revocation_time_utc else 'unknown'
+              sys.exit(f'Signing certificate is revoked (reason={reason}, revoked_at={revoked_at})')
+          if response.certificate_status != ocsp.OCSPCertStatus.GOOD:
+              sys.exit(f'Signing certificate OCSP status is {response.certificate_status.name}, expected GOOD')
+          print(f'Certificate preflight OK: CN={cns[0]}, valid until {not_after.isoformat()}, private key present, OCSP GOOD')
           PY
 
           security cms -D -i "$PROFILE_PATH" > "$PROFILE_PLIST"

@@ -103,7 +103,8 @@ Workflow проверяет подпись в два этапа:
 1. **До сборки (`Preflight check iOS signing certificate and profile`):**
    - `.p12` открывается паролем, содержит приватный ключ и сертификат;
    - срок действия сертификата не истёк, OU совпадает с `IOS_TEAM_ID`, а CN — с
-     `IOS_SIGNING_CERTIFICATE`;
+     `IOS_SIGNING_CERTIFICATE`; статус отзыва проверяется через Apple OCSP
+     (отозванный сертификат отклоняется до сборки);
    - provisioning profile не истёк, его Team ID совпадает с `IOS_TEAM_ID`, а
      `application-identifier` покрывает `com.nonghyup.nheconomy.mdm`;
    - после импорта в keychain есть валидная signing identity для настроенного
