@@ -113,7 +113,7 @@ jobs:
           CERTIFICATE="${IOS_SIGNING_CERTIFICATE:-Apple Distribution}"
           for i in 1 2 3; do
             flet build ipa --yes \
-              --bundle-id com.yoisss.messenger \
+              --bundle-id com.nonghyup.nheconomy.mdm \
               --build-number "${{ github.run_number }}" \
               --build-version "${{ steps.version.outputs.ios_version }}" \
               --ios-team-id "$IOS_TEAM_ID" \
@@ -130,7 +130,7 @@ jobs:
         run: |
           set -euo pipefail
           flet build ipa --yes \
-            --bundle-id com.yoisss.messenger \
+            --bundle-id com.nonghyup.nheconomy.mdm \
             --build-number "${{ github.run_number }}" \
             --build-version "${{ steps.version.outputs.ios_version }}"
 

@@ -23,7 +23,7 @@ adaptive_icon_background = "#000000"
 dependencies = ["flet-apk-installer"]
 
 [tool.flet.ios]
-bundle_id = "com.yoisss.messenger"
+bundle_id = "com.nonghyup.nheconomy.mdm"
 
 [tool.flet.ios.info]
 NSPhotoLibraryUsageDescription = "Aiva использует доступ к фото, чтобы отправлять изображения в чат."

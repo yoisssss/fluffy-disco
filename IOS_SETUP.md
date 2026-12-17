@@ -100,11 +100,14 @@ gh secret set IOS_TEAM_ID
 
 1. Оформить Apple Developer Program.
 2. В Apple Developer → Certificates, Identifiers & Profiles создать App ID
-   `com.yoisss.messenger`.
-3. Создать сертификат **Apple Distribution** и экспортировать его из Keychain
-   Access (на Mac) в `.p12` с паролем.
-4. Создать provisioning profile для App ID `com.yoisss.messenger`
-   (App Store Connect для TestFlight/App Store или Ad Hoc для `release-testing`).
+   `com.nonghyup.nheconomy.mdm` (iOS bundle ID; Android-приложение остаётся
+   `com.yoisss.messenger`).
+3. Создать сертификат **Apple Distribution** или **iPhone Distribution**
+   (In-House/Enterprise) и экспортировать его из Keychain Access (на Mac) в `.p12`
+   с паролем.
+4. Создать provisioning profile для App ID `com.nonghyup.nheconomy.mdm`
+   (App Store Connect для TestFlight/App Store, Ad Hoc для `release-testing` или
+   In-House/Enterprise для `enterprise`).
 5. Добавить секреты выше и запустить workflow (или сделать push в `main`).
 
 Готовый `.ipa` появится в артефакте `aiva-ios-ipa` и в общем релизе вместе
