@@ -16,6 +16,7 @@ from aiva_core import (  # noqa: E402
     is_presence_online,
     is_temp_email,
     is_valid_email,
+    is_verify_request_approved,
     make_reply_payload,
     message_reaction_path,
     messages_path,
@@ -97,6 +98,23 @@ def test_other_uid_does_not_match_substrings():
 )
 def test_parse_verified_uids(raw, expected):
     assert parse_verified_uids(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        ({"status": "approved", "uid": "u1"}, True),
+        ({"status": " APPROVED "}, True),
+        ({"status": "pending"}, False),
+        ({"status": "rejected"}, False),
+        ({}, False),
+        (None, False),
+        ("approved", False),
+        (["approved"], False),
+    ],
+)
+def test_is_verify_request_approved(raw, expected):
+    assert is_verify_request_approved(raw) is expected
 
 
 def test_messages_path():

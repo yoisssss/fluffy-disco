@@ -19,6 +19,7 @@ from aiva_core import (
     is_presence_online,
     is_temp_email,
     is_valid_email,
+    is_verify_request_approved,
     make_reply_payload,
     message_reaction_path,
     messages_path,
@@ -737,14 +738,21 @@ def main(page: ft.Page):
             admin_uid = ""
 
     async def is_admin_approved():
+        # ручное подтверждение входа: uid в settings/verified (галочка) или
+        # одобренная заявка (открывает вход, но не выдаёт галочку)
         try:
             _res = await get_req(f"{DB_URL}/settings/verified.json")
-            if _res.status != 200:
-                return False
-            raw = await _res.json()
+            if _res.status == 200 and current_uid in parse_verified_uids(await _res.json()):
+                return True
         except Exception:
-            return False
-        return current_uid in parse_verified_uids(raw)
+            pass
+        try:
+            _req = await get_req(f"{DB_URL}/verify_requests/{current_uid}.json")
+            if _req.status == 200:
+                return is_verify_request_approved(await _req.json())
+        except Exception:
+            pass
+        return False
 
     def is_admin_session_active():
         return bool(
@@ -1480,6 +1488,7 @@ def main(page: ft.Page):
 
                 rows.append(ft.Divider())
                 rows.append(ft.Text("Заявки на проверку", size=16, weight=ft.FontWeight.BOLD))
+                rows.append(ft.Text("Одобрение открывает вход без галочки. Галочка выдаётся вручную через settings/verified в БД.", size=12, color="#8B9BB4"))
                 pending = []
                 if isinstance(data, dict):
                     for rid, info in data.items():
@@ -1492,16 +1501,13 @@ def main(page: ft.Page):
                         if not await ensure_admin_or_alert():
                             return
                         try:
-                            raw = await (await get_req(f"{DB_URL}/settings/verified.json")).json()
-                            parts = parse_verified_uids(raw)
-                            if u2 not in parts: parts.add(u2)
-                            await put_req(f"{DB_URL}/settings/verified.json", ",".join(sorted(parts)))
+                            # только фиксируем одобрение заявки; settings/verified не трогаем,
+                            # чтобы галочка не выдавалась автоматически
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
                         except Exception:
                             log.exception("Не удалось подтвердить заявку %s", r)
                             page.snack_bar = ft.SnackBar(ft.Text("Не удалось подтвердить заявку")); page.snack_bar.open = True; page.update()
                             return
-                        await load_verified()
                         await refresh_panel()
 
                     async def _reject(e2, r=rid, u2=u, em2=em, ts2=ts):

@@ -21,6 +21,7 @@ from aiva_core import (
     is_presence_online,
     is_temp_email,
     is_valid_email,
+    is_verify_request_approved,
     make_reply_payload,
     message_reaction_path,
     messages_path,
@@ -284,7 +285,7 @@ def main(page: ft.Page):
                         await asyncio.to_thread(post_req, _dm, {"user": current_name, "uid": current_uid, "email": current_email, "text": f"Заявка на подтверждение почты: {current_email} (uid: {current_uid})", "timestamp": utc_now_iso()})
                     except Exception:
                         log.exception("Не удалось отправить уведомление админу о заявке")
-                notice_text.value = "Заявка отправлена администратору — почта и uid переданы. После ручного подтверждения войдите по кнопке «Я подтвердил» или перезапустите приложение."
+                notice_text.value = "Заявка отправлена администратору — почта и uid переданы. После одобрения заявки войдите по кнопке «Я подтвердил» или перезапустите приложение (одобрение открывает вход, галочка верификации при этом не выдаётся)."
             except Exception:
                 log.exception("Не удалось отправить заявку на проверку")
                 notice_text.value = "Не удалось отправить заявку — проверьте интернет и попробуйте снова."
@@ -967,15 +968,21 @@ def main(page: ft.Page):
             return True
 
     async def is_admin_approved():
-        # подтверждение почты через БД: uid есть в settings/verified — письмо не требуется
+        # ручное подтверждение входа: uid в settings/verified (галочка) или
+        # одобренная заявка (открывает вход, но не выдаёт галочку)
         try:
             _res = await asyncio.to_thread(get_req, f"{DB_URL}/settings/verified.json")
-            if _res.status_code != 200:
-                return False
-            raw = _res.json()
+            if _res.status_code == 200 and current_uid in parse_verified_uids(_res.json()):
+                return True
         except Exception:
-            return False
-        return current_uid in parse_verified_uids(raw)
+            pass
+        try:
+            _req = await asyncio.to_thread(get_req, f"{DB_URL}/verify_requests/{current_uid}.json")
+            if _req.status_code == 200:
+                return is_verify_request_approved(_req.json())
+        except Exception:
+            pass
+        return False
 
     async def load_admin_uid():
         nonlocal admin_uid
@@ -1671,6 +1678,7 @@ def main(page: ft.Page):
 
                 rows.append(ft.Divider())
                 rows.append(ft.Text("Заявки на проверку", size=16, weight=ft.FontWeight.BOLD))
+                rows.append(ft.Text("Одобрение открывает вход без галочки. Галочка выдаётся вручную через settings/verified в БД.", size=12, color="#8B9BB4"))
                 pending = []
                 if isinstance(data, dict):
                     for rid, info in data.items():
@@ -1683,16 +1691,13 @@ def main(page: ft.Page):
                         if not await ensure_admin_or_alert():
                             return
                         try:
-                            raw = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/verified.json")).json()
-                            parts = parse_verified_uids(raw)
-                            if u2 not in parts: parts.add(u2)
-                            await asyncio.to_thread(put_req, f"{DB_URL}/settings/verified.json", ",".join(sorted(parts)))
+                            # только фиксируем одобрение заявки; settings/verified не трогаем,
+                            # чтобы галочка не выдавалась автоматически
                             await asyncio.to_thread(put_req, f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
                         except Exception:
                             log.exception("Не удалось подтвердить заявку %s", r)
                             page.snack_bar = ft.SnackBar(ft.Text("Не удалось подтвердить заявку")); page.snack_bar.open = True; page.update()
                             return
-                        await load_verified()
                         await refresh_panel()
 
                     async def _reject(e2, r=rid, u2=u, em2=em, ts2=ts):

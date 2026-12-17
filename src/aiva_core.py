@@ -99,6 +99,17 @@ def parse_verified_uids(raw: Any) -> set[str]:
     return set()
 
 
+def is_verify_request_approved(raw: Any) -> bool:
+    """True, если запись заявки на проверку почты имеет статус ``approved``.
+
+    Одобрение заявки открывает пользователю вход без письма, но не выдаёт
+    галочку верификации: она остаётся только в ``settings/verified``.
+    """
+    if not isinstance(raw, dict):
+        return False
+    return str(raw.get("status") or "").strip().lower() == "approved"
+
+
 def utc_now_iso() -> str:
     """Текущее время в UTC в ISO-формате с таймзоной (``+00:00``)."""
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
