@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write # публикация IPA в GitHub Release
+  actions: read # поиск Android-сборки для того же коммита
 
 jobs:
   test:
@@ -182,9 +183,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # Плавающий релиз ios-latest с постоянной ссылкой на последний IPA.
-      # Помечен prerelease, чтобы не перехватывать /releases/latest у Android APK.
-      - name: Publish IPA to GitHub Release
+      # Кладём IPA в тот же релиз, что и APK. Тег релиза — v<номер запуска
+      # Android-сборки>; номер находим через Actions API по SHA коммита.
+      - name: Attach IPA to APK release
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -212,10 +213,38 @@ jobs:
           else
             SIGN_DESC="неподписанный IPA — подписывается на iPhone через AltStore/Sideloadly"
           fi
-          NOTES=$(printf 'Автоматическая сборка Aiva для iOS.\n- Версия: %s (CFBundleShortVersionString %s)\n- Номер сборки: %s\n- Коммит: %s\n- Подпись: %s\n- Постоянная ссылка: https://github.com/LevMinecraft/fluffy-disco/releases/download/ios-latest/aiva-ios.ipa' "$RAW_VERSION" "$IOS_CF_VERSION" "$RUN_NUMBER" "$COMMIT_SHA" "$SIGN_DESC")
-          if gh release view ios-latest >/dev/null 2>&1; then
-            gh release edit ios-latest --title "Aiva iOS — последняя сборка" --notes "$NOTES" --prerelease --latest=false
-          else
-            gh release create ios-latest --title "Aiva iOS — последняя сборка" --notes "$NOTES" --prerelease --latest=false --target "$COMMIT_SHA"
+          echo "iOS build: $RAW_VERSION ($IOS_CF_VERSION), run $RUN_NUMBER, commit $COMMIT_SHA, $SIGN_DESC"
+
+          # Ждём появления запуска Android-сборки для этого же коммита.
+          ANDROID_RUN_NUMBER=""
+          for i in $(seq 1 30); do
+            ANDROID_RUN_NUMBER=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${COMMIT_SHA}&event=push&per_page=1" \
+              --jq '.workflow_runs[0].run_number // empty' 2>/dev/null || true)
+            if [ -n "$ANDROID_RUN_NUMBER" ]; then
+              break
+            fi
+            echo "Waiting for Android workflow run for $COMMIT_SHA..."
+            sleep 10
+          done
+          if [ -z "$ANDROID_RUN_NUMBER" ]; then
+            echo "Android workflow run for $COMMIT_SHA was not found" >&2
+            exit 1
           fi
-          gh release upload ios-latest build/ipa/aiva-ios.ipa --clobber
+          TAG="v${ANDROID_RUN_NUMBER}"
+          echo "Android release tag: $TAG"
+
+          # Ждём, пока Android-сборка создаст релиз и загрузит APK.
+          for i in $(seq 1 90); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for release $TAG..."
+            sleep 10
+          done
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG was not created" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" build/ipa/aiva-ios.ipa --clobber
+          echo "IPA attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
