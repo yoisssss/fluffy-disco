@@ -14,6 +14,7 @@ import threading
 import time
 
 from aiva_core import (
+    FILE_TEXT_FALLBACK,
     IMAGE_TEXT_FALLBACK,
     PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
@@ -21,11 +22,15 @@ from aiva_core import (
     STICKER_TEXT_FALLBACK,
     admin_session_payload,
     dm_chat_key,
+    file_download_data,
+    format_file_size,
     format_message_time,
+    image_download_data,
     is_presence_online,
     is_temp_email,
     is_valid_email,
     is_verify_request_approved,
+    make_file_payload,
     make_image_data_url,
     make_reply_payload,
     message_reaction_path,
@@ -33,6 +38,7 @@ from aiva_core import (
     messages_path,
     new_incoming_messages,
     normalize_email,
+    normalize_file_payload,
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
@@ -62,7 +68,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.2.8"
+APP_VERSION = "beta-0.2.9"
 UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "iVBORw0KGgoAAAANSUhEUgAAADAAAAArCAYAAAA+EwvfAAAPb0lEQVR42sVZa4xd1XX+vrX3OXdm7oyvPTPG7wcz4MEkpiGYhFdDyJ8oiZQmVdNKUaQ+1EpNpEipKuUPjdIfbZpGahSk5iFFeREIJAZCimmB2EAScGzMAMa8jBkb23jej/uYe+957bX644wRSCEyKZSj8+ucs4/W2t+3vvXY3DCyYWscYpmdnc273W5+xSVXbL78wqs2Ag7HZl+Y/c34A1MAEgwhGlk34qMwIAnqSBIAAKpZpglpeIcujm3btv1Y+1T6iUs+sfEz1//d34ysu/C6HtezOulmxWK7MTvZPHNkYmbiifETvz2698DdkwA6GIbfvnZ7HIdYsizTNE2N75AT3LRp0+Ydm9419K3Pf/sHY5tHLmcF0DrQXkrTdpJknSyxdtJNFpcXpiYbZ59+ee7E4weOHTiy9+CeUwA66IO7aM1FLooi10UXWZbp/6sDAIbvuPHeGz95w0e/IBtQhFYhmBF022qFaYDBLJhmmoc0T0Kzs5wudhYmpxszz07MvfTEUy8fevJnj/7kJFJ0AHB0dGMcxzVBt4slAJS0RKYLvB0ocePGC3fce+MDt7/n4osuT0RDOp+HvFMUgRq8c07oPZ3zjqoAVM1U80I7WYZW0knqy/XZ6aXpYxMLxw4+fuax8Z8fvO1k2kyX0QeMbhiNXLXqkSTImplm8tajw49f9/H3/8tf3HTL1sGN20NR5O1OlhUWCkgIDuK8j713LhYnjLz3TpwTBwAaNAChMO1mnaLVaSdLzcbSTGv2hZcWjh868vLhw3f99rYTrVargT5wZP1IXKlU2O2+tTTjZSO73/2tv//+97bUtlxKhrQozIKpOSHMIKDQO+9hql68RN5FPvI+8mQUOXEiBFVDYZYXwTppps1Oq1Nv1ZfONqafOzU/cfCJlw6P3/bYDyeyVlYHIKOjo3G/73dZmlld6saE1mM9BLp4s4pGAGtv+eLdX3rv+is/E8VRJmREEgbQCJAC75xQFaSAIE3UhGTsvY8iF0Wxc3HsRBwNgGlQzbJgnU5mrU4nW1yen56qzxw7uXhm/PHjvzn484O3T7RarTr6IKMbRiPvvbOuMU1Tc/LmZNlVq9UB72Vp55bLrq/Gq6oUQmEECSHpXeRNgzofeQpFYYBQYLAQVFUNIbeQZlmhagrA+di5uFdcXzWWgVqPH64Nrt5UWzc6smbTlZdtvfz6j77nE1det/OGjetqG+zwyd82Js9MdhYaC0V1fZW9vascAIYQzssJXrzr4pHjR493f/gPP7/xPVuv+PO+uNfo6GgUkvTee6gphCIUqqqJkOVN805ENWgIZl6EABjFwrgivlIRkV4A3lOoFgpY6Bo6nSS0G0kx35yfnV1aOP7S7PHHxk8eOvSzJ/cca83P1wFgdHS00u/7XZIkaGa5At3fqWJuYM1ALWcewrLOvXv0smsGotoqCsUx8jCAEFppLAwQTxFIiQ4IUsQToKMTEnQCC4Uhzyl5GoqQWkBRfsmIElVFelZ5qQ5V3dDqNbVNq9eNbF+7ffdlW/7o+o/u+sgV1+y8YePQ2s328JH7l2ZmZtoL+UJYNzgotUotKlAwxAHwIDzIguD67eu31So1Hjt2LPn252/+3FUj13+2GvfTUbyUNsEA0FGEFG8kBKAQIEqYgPIhjEIaSNoKn0iYmCFyInSg7yN9nyN7FS72AsCQw4p2QNbMrVnvFHPNhemzS5NHT8ydOnzopUcO//TXNx9P07SBPvjtF2yPK1Zh7nJNksRctVZdU3EVAtDp1vQrV+649tr+qDYUOUcABEuqUbgS0qQIAUchRZw4IYVCcc45AUWEYBSJiAhpdOK8M6OYCUJmWnQUTABLzRCUrFBYE8RDXvqGe2V4cPWqzas3XXLh0Lard2+94oMf2/3x91596QfWreodzB958uHGQmOhu2HDBpckCVytWhvIskyHhob8+NOH56+69NrV61ZtuaonjpR0niBJoRmIcrNLg8V7QgQUISniSiiEKJ86kA4QAUQMzhF0LAOJAgNRpKragWnbVFM1s2BSgUjNSTzkbGC44obWrF69fs36kdGhi67dvW33DX9y9Z++d2TbDtyx76cTg4ODzg0MDNQAgAkha4STU7PTV+646ppVcW3IWNpnMBIkAK4E0quIUEoWlaCQTgi6EjoKISLindAJhSBESBEQMNCV/4Y6sa6ZLauxRUMXMA2QHsLWmFXW9Lj+od5oaHBVbWtt6yU7LtjxoZ1bdtZv+eWPx191oGCBNf1roqeePzz3vnd9YNWG1ZveH7nY6OjFOaEZhKVBUrLFqZmSsJJEWIFAzTkpDRSsGCwUAkaDrMSPE0cScF4IocCJEF40VyIxC81CQ1toLSeAGXoDXC2iH6bVVq+qDMfDO04uTO1/1YFzsuoGHKanZ2au2HHNdQO9/asjX4lpFApMvPPB1GwlOHjultJ4g1GERpKlQAEihJkCJWsgIAUARctFCpoaPAU0hQmoQkCdaE6EpCi0pQENgbUDlArAkZn0LreWDshrNTXLMh3uG44PPLPvzPNnj96TpYlZAVWoqgGFqpmRarCgwUzVVNVCUAtqUBABoJrBzBAMNEgZQwqaOqoKghmKoKqKcp0RQRWAlOnfSvEjDE6cwESKRC1bDEVxxpQzYEjyPGjA6xwwMyZJgsFNg9HN+79192x38WSmmZaS7yLvopLNZQliBpSSaaRZ+SAoEAwIMA0KTfNgeaEWFAiqlmuwIpgFJYIaVAk1MwWQq0IBM1MDrKSkgQCdSHlrRus0s2KuPn/20YlHX/SvS2u9ADu0tbUt/qljj70yMff8PYPV4YtjH6tzhKqV2i/Owc45DVhJb9AAUwMhUAPFEYBBFWo0lhFrZmblGoC0ko0BakIBYTSDAiv6BgKmCEUo2kW3Y1lgM2/hiVNP3bJn/56J18UACyIwmKQK1+O41Jqa2T3yx9cPxKuHonjld6QZ6EAnQicrxAZXdIoUMTWagaakKhDMGAIsqKkGo4USJbPyuzLJl145ERAGiohSLS+ypN3tdJtJK51fWuycqr8ycejsgW//7X/85Y9HR0cj/7sKpISJDQ0NVfYd3nf6k9c+d89w/7ovRHlNJWJUxm1Zx67khnLrATMzaLl7MDNQXy1dTEuTlQY6CgwKUACYqRkdhbKyR6qmaZq2u0kSOslyPteZnZxcmnni2CvPPnTboTuOPHv8sZnR0dGo0+nQv1GVl6apDQ/3ub0H99w3tu6yP+up9G+pxAKWcSllegZKVpRMNQNKFpfUFdNgZud8K8kCmmJFcst0QhEAHrBgliZFupx1ska7mc60Zk+eXDz+y4ee2f/gTx74/nEA6ebNg/HY2FhPM28qSXtjByS1tWu3xf9z8K4Tn7r6rx8e7NvwV3ElVjgTGEnRsNJQEHDUUvLhaabB1IwMgCjKrSZNhWYsSw4HlAu8lAVKkqVpt5ukrfayTtXPPv/c1NN33XroR7889OQjkwDcyMhIpaKVvjRNrdVqhXM1jv99tXa320W1WtUHx++868ILxj68qndgM6Nzuy8CmBEAyrAzAAgllaErD8pNJwgTEYMQFJrRgc455kURsjRLm42WvtI6PfHs1FN3/uCB7+598sVD04ODg9HOnTuraZpakiSWILEVu19TTr8+keG1Ae1yx+H1w/7B8X2zN1z5kZHB/vW7eqMYlBJ1t9IYgCWbufJzNQNFHKzMumUyFjoRek9xHiaODEUoGq1Od7IxufT0zPie7+/7z3+76c6v7U8rnXx03WgfPdnpdLQoijfc5N+LQMrUeru9BJA+/uJvfjE69K6PVXurq3sjlK0jjO6c1UJ5VVJFaGpWvlUhAOdIJ4bIA3Ded9tpt9Xq6OmliRcefOa+m/71ti891DcMGxsb60sbqS22F/PzGcO8IQIlTYg0pLZq3To3Pv7rmRt2f2zXUO+6HT0VTzpQgLIwI0A4lvFQajxWxkBCwgnFe5iPFM5FrrmcJfP1pfTZ2SP7v3Hv1/7pR/d/Z3xsbKynxw24TqdjKmokz6snlvP5qN85X0/qy0dPP3FvM2l2C82zlWLMKIA4gAwoczKNNIoDCDMRQDzgI4r33rWW02SuMd85Mn34zs9949NffHRi3+mLd13cnzebmmWZovfNjVV+LwKvkVTUajV/7PSz09e9+8PXrOlduyXuIcStOCAwCmEsA1jKwKAITRwk9g4+MnTaIZ+rN7IXp56+/7Pf/PSXq7VqMlwbjltLrVCsIH6uVTzf67wQIGnD/cP++KlnZ0/MvnBfs9vKVC2IUIRE2cwoxMHEwSCqQsA5NR+ZxhUwy0KxtNgpziydeuYb937lq3Ecd/tdf9RqtUKJWsl3Jm9uLiTn+2E9qWO4ry/ee/j2/fPtqZOdJLeyzlcAirIhAETMRAx0ZR8cR0SuakuNLJ9qnzl7z6HbvnrgyK+mBgcHexpZ4/88oTtvB1LS1m7bFu87dPfEK/NnD7S7mYSgBcpOxvhqA0YpJ6ow58tms90s0oVmPX367OM/+s69Xz+wa9euaqvVCm/FaPG8HaCk1lElgPzg8Yf+u9Fut5I8mPgylYkQzpXjFhGD90AUAUkS8ka9G07XTzz21Tv++c6LLrqoZ+4tMv5NOQAAWd7U0dHR3lseuGl8pjl5eLlt0UrDjJXSzsSZOQ/znlADmo08n23PLjz8zL3fnZo6VReRCEjwjjgAAHEcS5IknZcmn7i/sdzsFrkgirjS65byea5xb3WKbL7V0dMLJx765l3//ujOnTsraSN9S88Izp9CCY0JLa2nNrh5sLL34K2/XmjOn1zuFEQ59QE8zQkQRURRGJr1ophtzUzfM377rX19feh2u8hdHiQTfccQSJjYcN/m+MAzvzpztj7xUKNdiKqDc6SYgmLmnMhyS/NmqxVOzz93354Hf/jctm3bKm/H8ZP8IYvI1FCFPTVx8MGF1vxCpxPMe0JIEzGkWQiLjTyfXV6cfeS5e+7q6+sL2ukQb8P1BzmQpg0bWTfSs2f/d47ONSefXl7OYaLqI4Pzjq1myJvtrp1ZOv7wTx64+fiWLVt60rfpFPMPdIAWRQMy35pvHD116K75VrMIXe/EBN22Wb2BeK4zPfngk7+4vXdoSLtmlFTeFgfOqxb6nVWqtDF0wab4vx695YX3Xfqhimh1rNkyziwsJy8vvPz8/qO/+Mr39n790KatF/QgKZhqet4V5ps8pdy45U2v6i2PTaMockVUFGdfOiv/+KkvX7Vp7SVjSbE4t/fwrY8fePLA2ZGRkajb7aJSqfDtOj/+X+t4hMUgEUzmAAAAAElFTkSuQmCC"
@@ -104,7 +110,7 @@ def main(page: ft.Page):
             registry = getattr(page, "_services", None)
             if registry is not None:
                 existing = getattr(registry, "_services", [])
-                if service not in existing:
+                if not any(item is service for item in existing):
                     registry.register_service(service)
                 return
         except Exception as ex:
@@ -140,6 +146,8 @@ def main(page: ft.Page):
 
     image_picker = ft.FilePicker()
     _register_page_service(image_picker)
+    file_picker = ft.FilePicker()
+    _register_page_service(file_picker)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -1135,6 +1143,17 @@ def main(page: ft.Page):
                     compression_quality=80,
                 ),
             )
+            attach_file_button = ft.IconButton(
+                icon=ft.Icons.ATTACH_FILE,
+                tooltip="Прикрепить файл",
+                action=ft.PickFiles(
+                    file_picker,
+                    dialog_title="Выберите файл",
+                    file_type=ft.FilePickerFileType.ANY,
+                    allow_multiple=False,
+                    with_data=True,
+                ),
+            )
             sticker_button = ft.IconButton(
                 icon=ft.Icons.EMOJI_EMOTIONS_OUTLINED,
                 tooltip="Стикеры",
@@ -1142,6 +1161,7 @@ def main(page: ft.Page):
             )
             pending_image = None
             pending_sticker = None
+            pending_file = None
             image_preview_image = ft.Image(
                 src="",
                 width=64,
@@ -1181,6 +1201,21 @@ def main(page: ft.Page):
                         icon_size=16,
                         tooltip="Убрать стикер",
                         on_click=lambda e: clear_pending_sticker(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
+            file_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            file_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=24),
+                    ft.Container(content=file_preview_text, expand=True),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Убрать файл",
+                        on_click=lambda e: clear_pending_file(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 padding=ft.Padding.symmetric(horizontal=8, vertical=4),
@@ -1259,12 +1294,23 @@ def main(page: ft.Page):
                 _reset_pending_sticker()
                 page.update()
 
+            def _reset_pending_file():
+                nonlocal pending_file
+                pending_file = None
+                file_preview.visible = False
+                file_preview_text.value = ""
+
+            def clear_pending_file(e=None):
+                _reset_pending_file()
+                page.update()
+
             def pick_sticker(sticker_id):
                 nonlocal pending_sticker
                 sticker = STICKERS.get(sticker_id)
                 if not sticker:
                     return
                 _reset_pending_image()
+                _reset_pending_file()
                 pending_sticker = sticker_id
                 sticker_preview_image.src = sticker["asset"]
                 sticker_preview_text.value = f"Стикер: {sticker['label']}"
@@ -1339,6 +1385,7 @@ def main(page: ft.Page):
                 if not chat_id or active_chat_id != chat_id:
                     return
                 _reset_pending_sticker()
+                _reset_pending_file()
                 pending_image = data_url
                 image_preview_image.src = data_url
                 image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
@@ -1346,6 +1393,107 @@ def main(page: ft.Page):
                 page.update()
 
             image_picker.on_result = lambda e: page.run_task(on_image_picked, e)
+
+            async def on_file_picked(e):
+                nonlocal pending_file
+                files = getattr(e, "files", None) or []
+                if not files:
+                    return
+                picked = files[0]
+                chat_id = active_chat_id
+                try:
+                    raw = getattr(picked, "bytes", None)
+                    path = getattr(picked, "path", None)
+                    if not raw and path:
+                        def _read_picked_file():
+                            with open(path, "rb") as fh:
+                                return fh.read()
+                        raw = await asyncio.to_thread(_read_picked_file)
+                    if not raw:
+                        raise ValueError("Не удалось прочитать выбранный файл.")
+                    file_payload = await asyncio.to_thread(
+                        make_file_payload, raw, getattr(picked, "name", None),
+                    )
+                except Exception as ex:
+                    log.debug("file pick: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось подготовить файл."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if not chat_id or active_chat_id != chat_id:
+                    return
+                _reset_pending_image()
+                _reset_pending_sticker()
+                pending_file = file_payload
+                file_preview_text.value = (
+                    f"Файл: {file_payload['name']} (~{format_file_size(file_payload['size'])})"
+                )
+                file_preview.visible = True
+                page.update()
+
+            file_picker.on_result = lambda e: page.run_task(on_file_picked, e)
+
+            async def save_image(message_id, image_raw):
+                prepared = image_download_data(image_raw, message_id)
+                if not prepared:
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить изображение к скачиванию."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                file_bytes, file_name = prepared
+                try:
+                    saved_to = await image_picker.save_file(
+                        dialog_title="Сохранить изображение",
+                        file_name=file_name,
+                        file_type=ft.FilePickerFileType.IMAGE,
+                        src_bytes=file_bytes,
+                    )
+                except Exception as ex:
+                    log.debug("image save: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить изображение. Попробуйте ещё раз."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if saved_to:
+                    result_text = "Изображение сохранено"
+                elif page.web:
+                    result_text = "Скачивание изображения началось"
+                else:
+                    return
+                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar.open = True
+                page.update()
+
+            async def save_file(message_id, file_raw):
+                prepared = file_download_data(file_raw, message_id)
+                if not prepared:
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить файл к скачиванию."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                file_bytes, file_name = prepared
+                try:
+                    saved_to = await file_picker.save_file(
+                        dialog_title="Сохранить файл",
+                        file_name=file_name,
+                        file_type=ft.FilePickerFileType.ANY,
+                        src_bytes=file_bytes,
+                    )
+                except Exception as ex:
+                    log.debug("file save: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить файл. Попробуйте ещё раз."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if saved_to:
+                    result_text = "Файл сохранён"
+                elif page.web:
+                    result_text = "Скачивание файла началось"
+                else:
+                    return
+                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar.open = True
+                page.update()
 
             def start_reply(message_id, user, text):
                 nonlocal reply_target
@@ -1445,15 +1593,51 @@ def main(page: ft.Page):
                         semantics_label=sticker["label"],
                         error_content=ft.Text("Не удалось показать стикер", size=12, color=txt_color),
                     ))
+                file_info = normalize_file_payload(data.get('file'))
+                if file_info:
+                    content_controls.append(ft.Container(
+                        content=ft.Row([
+                            ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=28, color=txt_color),
+                            ft.Container(
+                                content=ft.Column([
+                                    ft.Text(
+                                        file_info["name"], size=13, weight=ft.FontWeight.BOLD,
+                                        color=txt_color, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+                                        no_wrap=False,
+                                    ),
+                                    ft.Text(
+                                        format_file_size(file_info["size"]), size=11,
+                                        color=txt_color, opacity=0.8,
+                                    ),
+                                ], spacing=0, tight=True),
+                                expand=True,
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DOWNLOAD, icon_size=18, width=36, height=36,
+                                tooltip="Скачать файл", icon_color=txt_color,
+                                on_click=lambda e, mid=msg_id, f=file_info: page.run_task(save_file, mid, f),
+                            ),
+                        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        bgcolor=ft.Colors.with_opacity(0.12, txt_color),
+                        border_radius=10,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    ))
                 text_value = str(data.get('text') or '')
                 hide_fallback = (
                     (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK)
                     or (sticker_id and text_value.strip() == STICKER_TEXT_FALLBACK)
+                    or (file_info and text_value.strip() == FILE_TEXT_FALLBACK)
                 )
                 if text_value and not hide_fallback:
                     content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
-                content_controls.append(ft.Row([
-                    ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
+                footer_controls = [ft.Text(time_str, size=10, color=txt_color, opacity=0.8)]
+                if img_src:
+                    footer_controls.append(ft.IconButton(
+                        icon=ft.Icons.DOWNLOAD, icon_size=16, width=32, height=32,
+                        tooltip="Скачать изображение", icon_color=txt_color,
+                        on_click=lambda e, mid=msg_id, raw=img_src: page.run_task(save_image, mid, raw),
+                    ))
+                footer_controls.extend([
                     ft.IconButton(
                         icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
                         on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
@@ -1468,7 +1652,8 @@ def main(page: ft.Page):
                             for name, emoji in REACTION_EMOJIS.items()
                         ],
                     ),
-                ], spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+                ])
+                content_controls.append(ft.Row(footer_controls, spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
                 if reactions:
                     chips = []
                     for name, uids in reactions.items():
@@ -1561,6 +1746,7 @@ def main(page: ft.Page):
                 reply_bar.visible = False
                 _reset_pending_image()
                 _reset_pending_sticker()
+                _reset_pending_file()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -1627,6 +1813,7 @@ def main(page: ft.Page):
                                 m.get('text'), m.get('timestamp'),
                                 normalize_image_data_url(m.get('image')),
                                 normalize_sticker_id(m.get('sticker')),
+                                normalize_file_payload(m.get('file')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -1661,13 +1848,14 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker
+                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker, pending_file
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
                 text_value = (new_message.value or "").strip()
                 image_to_send = pending_image
                 sticker_to_send = pending_sticker
-                text_to_send = message_text_for_send(text_value, image_to_send, sticker_to_send)
+                file_to_send = pending_file
+                text_to_send = message_text_for_send(text_value, image_to_send, sticker_to_send, file_to_send)
                 if not text_to_send: return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
@@ -1686,6 +1874,8 @@ def main(page: ft.Page):
                         data["image"] = image_to_send
                     if sticker_to_send:
                         data["sticker"] = sticker_to_send
+                    if file_to_send:
+                        data["file"] = dict(file_to_send)
                     if reply_target:
                         data["reply_to"] = dict(reply_target)
                     await asyncio.to_thread(post_req, f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
@@ -1697,6 +1887,8 @@ def main(page: ft.Page):
                         _reset_pending_image()
                     if pending_sticker == sticker_to_send:
                         _reset_pending_sticker()
+                    if pending_file == file_to_send:
+                        _reset_pending_file()
                     poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
@@ -2048,7 +2240,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([ft.IconButton(icon=ft.Icons.MENU, on_click=toggle_sidebar), ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10),
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, ft.Row([attach_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
+                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, file_preview, ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 

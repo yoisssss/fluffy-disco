@@ -10,6 +10,7 @@ import base64
 import datetime
 import hashlib
 import io
+import mimetypes
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -162,8 +163,29 @@ IMAGE_MAX_BYTES = 160_000
 IMAGE_MAX_INPUT_BYTES = 12_000_000
 IMAGE_MAX_DATA_URL_CHARS = 300_000
 IMAGE_DATA_URL_RE = re.compile(
-    r"^data:image/(?:jpeg|jpg|png|webp|gif|bmp);base64,([A-Za-z0-9+/]+={0,2})$"
+    r"^data:image/(?P<mime>jpeg|jpg|png|webp|gif|bmp);base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
 )
+IMAGE_MIME_EXTENSIONS = {
+    "jpeg": "jpg",
+    "jpg": "jpg",
+    "png": "png",
+    "webp": "webp",
+    "gif": "gif",
+    "bmp": "bmp",
+}
+
+# Файлы (документы, архивы и т. п.) тоже храним прямо в RTDB как base64 data URL,
+# без Firebase Storage и собственного бэкенда. Ограничение в 2 МБ не даёт
+# одному сообщению раздуть базу и остаётся в пределах лимита записи RTDB.
+FILE_TEXT_FALLBACK = "Файл"
+FILE_MAX_BYTES = 2_000_000
+FILE_MAX_DATA_URL_CHARS = 2_800_000
+FILE_NAME_MAX_LENGTH = 120
+FILE_MIME_MAX_LENGTH = 120
+FILE_DATA_URL_RE = re.compile(
+    r"^data:(?P<mime>[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+-]*);base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
+)
+FILE_MIME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+-]*$")
 
 # Встроенные стикеры: в сообщении храним только id, а картинка лежит в assets.
 STICKER_TEXT_FALLBACK = "Стикер"
@@ -218,11 +240,227 @@ def normalize_image_data_url(raw: Any, max_chars: int = IMAGE_MAX_DATA_URL_CHARS
     match = IMAGE_DATA_URL_RE.fullmatch(value)
     if not match:
         return None
-    payload = match.group(1)
+    payload = match.group("payload")
     # Длина base64 может быть без паддинга, но не 1 mod 4; с '=' — строго кратна 4.
     if len(payload) % 4 == 1 or ("=" in payload and len(payload) % 4 != 0):
         return None
     return value
+
+
+def decode_image_data_url(raw: Any) -> tuple[bytes, str] | None:
+    """Декодирует допустимый data URL изображения в байты и расширение файла."""
+    value = normalize_image_data_url(raw)
+    if not value:
+        return None
+    match = IMAGE_DATA_URL_RE.fullmatch(value)
+    if not match:
+        return None
+    payload = match.group("payload")
+    payload += "=" * (-len(payload) % 4)
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except Exception:
+        return None
+    if not data:
+        return None
+    extension = IMAGE_MIME_EXTENSIONS.get(match.group("mime"), "jpg")
+    return data, extension
+
+
+def image_download_filename(message_id: Any, extension: str = "jpg") -> str:
+    """Безопасное имя файла для скачанного изображения."""
+    safe_extension = re.sub(r"[^a-z0-9]", "", str(extension or "").lower()) or "jpg"
+    if safe_extension == "jpeg":
+        safe_extension = "jpg"
+    if safe_extension not in set(IMAGE_MIME_EXTENSIONS.values()):
+        safe_extension = "jpg"
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(message_id or "").strip()).strip("_")
+    if safe_id:
+        return f"aiva_photo_{safe_id[:48]}.{safe_extension}"
+    return f"aiva_photo.{safe_extension}"
+
+
+def image_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | None:
+    """Готовит байты и имя файла для скачивания изображения из сообщения."""
+    decoded = decode_image_data_url(raw)
+    if not decoded:
+        return None
+    data, extension = decoded
+    return data, image_download_filename(message_id, extension)
+
+
+def _normalize_file_mime(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    if value and len(value) <= FILE_MIME_MAX_LENGTH and FILE_MIME_RE.fullmatch(value):
+        return value
+    return ""
+
+
+def guess_file_mime(name: Any, raw_mime: Any = None) -> str:
+    """MIME-тип файла по явному значению или расширению (fallback octet-stream)."""
+    explicit = _normalize_file_mime(raw_mime)
+    if explicit:
+        return explicit
+    try:
+        guessed, _ = mimetypes.guess_type(str(name or ""))
+    except Exception:
+        guessed = None
+    return _normalize_file_mime(guessed) or "application/octet-stream"
+
+
+def safe_file_name(
+    raw: Any,
+    fallback: str = "aiva_file",
+    max_length: int = FILE_NAME_MAX_LENGTH,
+) -> str:
+    """Безопасное имя файла без путей и запрещённых символов."""
+    text = str(raw or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    text = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "_", text)
+    text = re.sub(r"\s+", " ", text).strip(" .")
+    if not text or text in (".", ".."):
+        return fallback
+    limit = max(1, int(max_length))
+    if len(text) > limit:
+        stem, dot, ext = text.rpartition(".")
+        if dot and stem and 1 <= len(ext) <= 12:
+            keep = max(1, limit - len(ext) - 1)
+            text = stem[:keep].rstrip(" .") + "." + ext.lower()
+        else:
+            text = text[:limit].rstrip(" .")
+    return text or fallback
+
+
+def _parse_file_data_url(raw: Any, max_chars: int = FILE_MAX_DATA_URL_CHARS) -> tuple[str, str] | None:
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or max_chars <= 0 or len(value) > max_chars:
+        return None
+    match = FILE_DATA_URL_RE.fullmatch(value)
+    if not match:
+        return None
+    mime = match.group("mime").lower()
+    if not _normalize_file_mime(mime):
+        return None
+    payload = match.group("payload")
+    if len(payload) % 4 == 1 or ("=" in payload and len(payload) % 4 != 0):
+        return None
+    return mime, payload
+
+
+def decode_file_data_url(raw: Any) -> tuple[bytes, str] | None:
+    """Декодирует допустимый файловый data URL в байты и MIME-тип."""
+    parsed = _parse_file_data_url(raw)
+    if not parsed:
+        return None
+    mime, payload = parsed
+    payload += "=" * (-len(payload) % 4)
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except Exception:
+        return None
+    if not data or len(data) > FILE_MAX_BYTES:
+        return None
+    return data, mime
+
+
+def normalize_file_payload(raw: Any) -> dict[str, Any] | None:
+    """Проверяет вложение ``file`` из сообщения RTDB и возвращает его копию."""
+    if not isinstance(raw, dict):
+        return None
+    name = safe_file_name(raw.get("name"), fallback="")
+    if not name:
+        return None
+    size_raw = raw.get("size")
+    if isinstance(size_raw, bool):
+        return None
+    try:
+        size = int(size_raw)
+    except (TypeError, ValueError):
+        return None
+    if size_raw != size or size <= 0 or size > FILE_MAX_BYTES:
+        return None
+    mime = _normalize_file_mime(raw.get("type"))
+    if not mime:
+        return None
+    parsed = _parse_file_data_url(raw.get("data"))
+    if not parsed:
+        return None
+    data_mime, payload = parsed
+    if data_mime != mime:
+        return None
+    decoded_size = (len(payload) * 3) // 4 - payload.count("=")
+    if decoded_size != size:
+        return None
+    data_url = f"data:{mime};base64,{payload}"
+    if len(data_url) > FILE_MAX_DATA_URL_CHARS:
+        return None
+    return {"name": name, "size": size, "type": mime, "data": data_url}
+
+
+def make_file_payload(raw: bytes, name: Any, mime: Any = None) -> dict[str, Any]:
+    """Готовит файл к отправке в RTDB: имя, размер, MIME и base64 data URL."""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("Не удалось прочитать файл.")
+    raw_bytes = bytes(raw)
+    if not raw_bytes:
+        raise ValueError("Файл пустой.")
+    if len(raw_bytes) > FILE_MAX_BYTES:
+        limit_mb = max(1, FILE_MAX_BYTES // 1_000_000)
+        raise ValueError(f"Файл слишком большой (максимум {limit_mb} МБ).")
+    safe_name = safe_file_name(name, fallback="aiva_file")
+    file_mime = guess_file_mime(safe_name, mime)
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    payload = normalize_file_payload({
+        "name": safe_name,
+        "size": len(raw_bytes),
+        "type": file_mime,
+        "data": f"data:{file_mime};base64,{encoded}",
+    })
+    if payload is None:
+        raise ValueError("Не удалось подготовить файл к отправке.")
+    return payload
+
+
+def file_download_filename(raw_name: Any, message_id: Any = "") -> str:
+    """Безопасное имя файла для скачивания вложения."""
+    safe_name = safe_file_name(raw_name, fallback="")
+    if safe_name:
+        return safe_name
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(message_id or "").strip()).strip("_")
+    if safe_id:
+        return f"aiva_file_{safe_id[:48]}"
+    return "aiva_file"
+
+
+def file_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | None:
+    """Готовит байты и имя файла для скачивания вложения из сообщения."""
+    payload = normalize_file_payload(raw)
+    if not payload:
+        return None
+    decoded = decode_file_data_url(payload["data"])
+    if not decoded:
+        return None
+    data, _ = decoded
+    if len(data) != payload["size"]:
+        return None
+    return data, file_download_filename(payload["name"], message_id)
+
+
+def format_file_size(size: Any) -> str:
+    """Человекочитаемый размер файла для превью и карточки в чате."""
+    try:
+        value = int(size)
+    except (TypeError, ValueError):
+        return ""
+    if value < 0:
+        return ""
+    if value < 1024:
+        return f"{value} Б"
+    if value < 1024 * 1024:
+        return f"{max(1, round(value / 1024))} КБ"
+    formatted = f"{value / (1024 * 1024):.1f}".rstrip("0").rstrip(".")
+    return f"{formatted} МБ"
 
 
 def make_image_data_url(
@@ -333,14 +571,18 @@ def normalize_sticker_id(raw: Any) -> str | None:
     return value if value in STICKERS else None
 
 
-def message_text_for_send(text: Any, image: Any = None, sticker: Any = None) -> str:
-    """Текст сообщения: подпись пользователя, «Фото» или «Стикер» без подписи."""
+def message_text_for_send(text: Any, image: Any = None, sticker: Any = None, file: Any = None) -> str:
+    """Текст сообщения: подпись пользователя, «Фото», «Стикер» или «Файл» без подписи."""
     value = str(text or "").strip()
     if value:
         return value
     if normalize_sticker_id(sticker):
         return STICKER_TEXT_FALLBACK
-    return IMAGE_TEXT_FALLBACK if normalize_image_data_url(image) else ""
+    if normalize_image_data_url(image):
+        return IMAGE_TEXT_FALLBACK
+    if normalize_file_payload(file):
+        return FILE_TEXT_FALLBACK
+    return ""
 
 
 def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:

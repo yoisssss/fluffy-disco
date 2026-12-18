@@ -1,6 +1,6 @@
 [project]
 name = "messenger"
-version = "beta-0.2.8"
+version = "beta-0.2.9"
 dependencies = [
     "flet",
     "flet-notifications",

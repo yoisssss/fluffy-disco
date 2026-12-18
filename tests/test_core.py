@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
     ADMIN_SESSION_TTL_MS,
+    FILE_MAX_BYTES,
+    FILE_MAX_DATA_URL_CHARS,
+    FILE_TEXT_FALLBACK,
     IMAGE_MAX_DATA_URL_CHARS,
     IMAGE_TEXT_FALLBACK,
     PRESENCE_TTL_MS,
@@ -19,18 +22,28 @@ from aiva_core import (  # noqa: E402
     STICKERS,
     STICKER_TEXT_FALLBACK,
     admin_session_payload,
+    decode_file_data_url,
+    decode_image_data_url,
     dm_chat_key,
+    file_download_data,
+    file_download_filename,
+    format_file_size,
     format_message_time,
+    guess_file_mime,
+    image_download_data,
+    image_download_filename,
     is_presence_online,
     is_temp_email,
     is_valid_email,
     is_verify_request_approved,
+    make_file_payload,
     make_image_data_url,
     make_reply_payload,
     message_reaction_path,
     message_text_for_send,
     messages_path,
     normalize_email,
+    normalize_file_payload,
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
@@ -42,6 +55,7 @@ from aiva_core import (  # noqa: E402
     parse_verified_uids,
     presence_payload,
     reply_preview,
+    safe_file_name,
     sha256_hex,
     utc_now_iso,
     utc_now_ms,
@@ -381,6 +395,39 @@ def test_normalize_image_data_url_enforces_length_limit():
     assert IMAGE_MAX_DATA_URL_CHARS >= 300_000
 
 
+def test_decode_image_data_url_round_trips_known_formats():
+    raw = b"\x00binary\xff"
+    encoded = base64.b64encode(raw).decode("ascii")
+    for mime, ext in (("jpeg", "jpg"), ("jpg", "jpg"), ("png", "png"), ("webp", "webp"), ("gif", "gif"), ("bmp", "bmp")):
+        value = f"data:image/{mime};base64,{encoded}"
+        assert decode_image_data_url(value) == (raw, ext)
+    assert decode_image_data_url("data:image/png;base64,YQ") == (b"a", "png")
+    assert decode_image_data_url(None) is None
+    assert decode_image_data_url("data:image/jpeg;base64,a") is None
+    assert decode_image_data_url("https://example.com/x.jpg") is None
+
+
+def test_image_download_data_builds_safe_filename():
+    raw = b"photo-bytes"
+    value = f"data:image/png;base64,{base64.b64encode(raw).decode('ascii')}"
+    assert image_download_data(value, "-Nabc_123") == (raw, "aiva_photo_-Nabc_123.png")
+    assert image_download_data(value, "") == (raw, "aiva_photo.png")
+    assert image_download_data(value, "../../evil id") == (raw, "aiva_photo_evil_id.png")
+    assert image_download_data(value, "x" * 100)[1] == "aiva_photo_" + "x" * 48 + ".png"
+    assert image_download_data("data:image/jpeg;base64,!!!", "id") is None
+    assert image_download_filename("id", "jpeg") == "aiva_photo_id.jpg"
+    assert image_download_filename("id", "../svg") == "aiva_photo_id.jpg"
+
+
+def test_main_clients_wire_image_download():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "image_download_data(" in text
+        assert "image_picker.save_file(" in text
+        assert 'tooltip="Скачать изображение"' in text
+
+
 def test_make_image_data_url_compresses_and_resizes_to_jpeg():
     from PIL import Image
 
@@ -502,3 +549,131 @@ def test_notification_text_with_image_caption_and_fallback():
     )
     assert title == "Аня · Общий чат"
     assert body == "Закат на море"
+
+
+def test_make_file_payload_round_trips_and_guesses_mime():
+    raw = b"%PDF-1.7\nhello\x00\xff"
+    payload = make_file_payload(raw, "../docs/Отчёт 2026.pdf")
+    assert payload["name"] == "Отчёт 2026.pdf"
+    assert payload["size"] == len(raw)
+    assert payload["type"] == "application/pdf"
+    assert payload["data"].startswith("data:application/pdf;base64,")
+    assert len(payload["data"]) <= FILE_MAX_DATA_URL_CHARS
+    assert normalize_file_payload(payload) == payload
+    assert decode_file_data_url(payload["data"]) == (raw, "application/pdf")
+    assert file_download_data(payload, "msg1") == (raw, "Отчёт 2026.pdf")
+
+    explicit = make_file_payload(b"abc", "data.bin", "Application/X-Custom")
+    assert explicit["type"] == "application/x-custom"
+    assert guess_file_mime("photo.JPG") == "image/jpeg"
+    assert guess_file_mime("unknown.zzz") == "application/octet-stream"
+
+
+def test_make_file_payload_rejects_empty_large_and_non_bytes():
+    with pytest.raises(ValueError):
+        make_file_payload(b"", "empty.txt")
+    with pytest.raises(ValueError, match="слишком большой"):
+        make_file_payload(b"x" * (FILE_MAX_BYTES + 1), "big.bin")
+    with pytest.raises(ValueError):
+        make_file_payload("text", "a.txt")
+    with pytest.raises(ValueError):
+        make_file_payload(None, "a.txt")
+
+
+def test_normalize_file_payload_rejects_corrupt_data():
+    base = make_file_payload(b"hello", "a.txt")
+    bad_values = [
+        None,
+        "data:text/plain;base64,aGVsbG8=",
+        {},
+        {**base, "name": ""},
+        {**base, "name": ".."},
+        {**base, "size": 0},
+        {**base, "size": -1},
+        {**base, "size": 4},
+        {**base, "size": 6},
+        {**base, "size": FILE_MAX_BYTES + 1},
+        {**base, "size": "5"},
+        {**base, "size": True},
+        {**base, "type": ""},
+        {**base, "type": "not-a-mime"},
+        {**base, "type": "text/html"},
+        {**base, "data": "data:application/pdf;base64,aGVsbG8="},
+        {**base, "data": "data:text/plain;base64,!!!"},
+        {**base, "data": "data:text/plain;base64,a"},
+        {**base, "data": "https://example.com/a.txt"},
+    ]
+    for value in bad_values:
+        assert normalize_file_payload(value) is None
+    assert file_download_data(base, "id") == (b"hello", "a.txt")
+    assert file_download_data({"name": "a.txt"}, "id") is None
+
+
+def test_safe_file_names_and_download_fallbacks():
+    assert safe_file_name("../../etc/passwd") == "passwd"
+    assert safe_file_name("C:\\Users\\me\\report.pdf") == "report.pdf"
+    assert safe_file_name('bad:name?.txt') == "bad_name_.txt"
+    assert safe_file_name("..") == "aiva_file"
+    assert safe_file_name("") == "aiva_file"
+    assert len(safe_file_name("a" * 200 + ".txt")) == 120
+    assert safe_file_name("a" * 200 + ".txt").endswith(".txt")
+    assert file_download_filename("../../evil.pdf", "id") == "evil.pdf"
+    assert file_download_filename("", "msg/1") == "aiva_file_msg_1"
+    assert file_download_filename("..", "") == "aiva_file"
+
+
+def test_format_file_size():
+    assert format_file_size(0) == "0 Б"
+    assert format_file_size(1023) == "1023 Б"
+    assert format_file_size(1024) == "1 КБ"
+    assert format_file_size(1024 * 1024) == "1 МБ"
+    assert format_file_size(2_500_000) == "2.4 МБ"
+    assert format_file_size("bad") == ""
+    assert format_file_size(-1) == ""
+
+
+def test_message_text_for_send_with_file():
+    file_payload = make_file_payload(b"abc", "doc.pdf")
+    assert FILE_TEXT_FALLBACK == "Файл"
+    assert message_text_for_send("", None, None, file_payload) == "Файл"
+    assert message_text_for_send("  Подпись  ", None, None, file_payload) == "Подпись"
+    assert message_text_for_send("", None, None, {"name": "x"}) == ""
+    assert message_text_for_send("", None, None, None) == ""
+
+
+def test_main_clients_wire_file_attachments_and_download():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        for snippet in (
+            'tooltip="Прикрепить файл"',
+            'tooltip="Скачать файл"',
+            "file_picker = ft.FilePicker()",
+            "file_picker.on_result",
+            "make_file_payload",
+            "normalize_file_payload(",
+            "file_download_data(",
+            "image_picker.save_file(",
+            "await file_picker.save_file(",
+            "any(item is service for item in existing)",
+            'file_type=ft.FilePickerFileType.ANY',
+            'data["file"] = dict(file_to_send)',
+        ):
+            assert snippet in text, (name, snippet)
+
+
+def test_database_rules_validate_file_field():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    message_rule = rules["messages"]["$msgId"]["file"][".validate"]
+    dm_rule = rules["dms"]["$chatKey"]["messages"]["$msgId"]["file"][".validate"]
+    for rule in (message_rule, dm_rule):
+        assert "name" in rule and "size" in rule and "type" in rule and "data" in rule
+        assert "2000000" in rule and "2800000" in rule
+        assert "base64" in rule
+
+
+def test_current_release_version_is_beta_0_2_9():
+    root = Path(__file__).resolve().parents[1]
+    assert 'version = "beta-0.2.9"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.2.9"' in (root / "src" / "main.py").read_text(encoding="utf-8")

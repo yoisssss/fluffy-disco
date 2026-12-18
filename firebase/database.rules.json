@@ -71,6 +71,9 @@
         "sticker": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64 && newData.val().matches(/^[a-z0-9_\\-]+$/))"
         },
+        "file": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*;base64,[A-Za-z0-9+\\/=]+$/))"
+        },
         "reply_to": {
           ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"
         },
@@ -97,6 +100,9 @@
             },
             "sticker": {
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64 && newData.val().matches(/^[a-z0-9_\\-]+$/))"
+            },
+            "file": {
+              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*;base64,[A-Za-z0-9+\\/=]+$/))"
             },
             "reply_to": {
               ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"
