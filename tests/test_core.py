@@ -21,17 +21,22 @@ from aiva_core import (  # noqa: E402
     REACTION_EMOJIS,
     STICKERS,
     STICKER_TEXT_FALLBACK,
+    VIDEO_MAX_BYTES,
+    VIDEO_TEXT_FALLBACK,
     admin_session_payload,
     decode_file_data_url,
     decode_image_data_url,
+    decode_video_data_url,
     dm_chat_key,
     file_download_data,
     file_download_filename,
     format_file_size,
     format_message_time,
     guess_file_mime,
+    guess_video_mime,
     image_download_data,
     image_download_filename,
+    is_deleted_for,
     is_presence_online,
     is_temp_email,
     is_valid_email,
@@ -39,15 +44,19 @@ from aiva_core import (  # noqa: E402
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
+    make_video_payload,
+    message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
     messages_path,
+    normalize_deleted_for,
     normalize_email,
     normalize_file_payload,
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
     normalize_sticker_id,
+    normalize_video_payload,
     new_incoming_messages,
     notification_text,
     other_uid,
@@ -55,11 +64,15 @@ from aiva_core import (  # noqa: E402
     parse_verified_uids,
     presence_payload,
     reply_preview,
+    responsive_dialog_size,
     safe_file_name,
     sha256_hex,
     utc_now_iso,
     utc_now_ms,
     version_tuple,
+    video_download_data,
+    video_download_filename,
+    visible_messages_for,
     with_auth_param,
 )
 
@@ -73,6 +86,9 @@ DB = "https://example.firebaseio.com"
         ("v1.2.10", "v1.2.9"),
         ("0.2.0", "0.1.9"),
         ("beta-1.0.0", "alpha-0.9.9"),
+        ("beta-0.2.b", "beta-0.2.9"),
+        ("beta-0.2.a", "beta-0.2.9"),
+        ("beta-0.2.b", "beta-0.2.a"),
     ],
 )
 def test_version_tuple_orders_versions(newer, older):
@@ -673,7 +689,127 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_2_9():
+def test_current_release_version_is_beta_0_2_b():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.2.9"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.2.9"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.2.b"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.2.b"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
+    assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
+
+
+def test_video_helpers_round_trip_and_names():
+    raw = b"\x00\x00\x00\x18ftypmp42" + b"a" * 128
+    payload = make_video_payload(raw, "clip.mp4", "video/mp4")
+    assert payload["name"] == "clip.mp4"
+    assert payload["type"] == "video/mp4"
+    assert payload["size"] == len(raw)
+    assert payload["data"].startswith("data:video/mp4;base64,")
+    assert normalize_video_payload(payload) == payload
+    assert decode_video_data_url(payload["data"]) == (raw, "video/mp4")
+    assert video_download_data(payload, "msg1") == (raw, "clip.mp4")
+    assert video_download_filename("", "msg/1") == "aiva_video_msg_1.mp4"
+    assert video_download_filename("", "") == "aiva_video.mp4"
+    assert guess_video_mime("movie.webm") == "video/webm"
+    assert guess_video_mime("movie.mov") == "video/quicktime"
+    assert guess_video_mime("movie.bin", "video/mp4") == "video/mp4"
+    assert guess_video_mime("movie.bin") == "video/mp4"
+
+
+def test_video_helpers_reject_invalid_payloads():
+    with pytest.raises(ValueError):
+        make_video_payload(b"", "clip.mp4")
+    with pytest.raises(ValueError):
+        make_video_payload("not bytes", "clip.mp4")
+    with pytest.raises(ValueError):
+        make_video_payload(b"x" * (VIDEO_MAX_BYTES + 1), "clip.mp4")
+
+    raw = b"video-bytes"
+    good = make_video_payload(raw, "clip.mp4", "video/mp4")
+    assert normalize_video_payload({**good, "size": len(raw) + 1}) is None
+    assert normalize_video_payload({**good, "type": "image/png"}) is None
+    assert normalize_video_payload({**good, "data": good["data"].replace("video/mp4", "video/webm")}) is None
+    assert normalize_video_payload({**good, "name": ""}) is None
+    assert normalize_video_payload([good]) is None
+    assert decode_video_data_url("data:video/mp4;base64,@@@") is None
+    assert decode_video_data_url(good["data"] + "A") is None
+    assert video_download_data({"name": "broken"}, "m") is None
+
+
+def test_message_text_for_send_with_video():
+    video_payload = make_video_payload(b"abc", "clip.mp4")
+    assert VIDEO_TEXT_FALLBACK == "Видео"
+    assert message_text_for_send("", None, None, None, video_payload) == "Видео"
+    assert message_text_for_send("  Подпись  ", None, None, None, video_payload) == "Подпись"
+    assert message_text_for_send("", None, None, None, {"name": "x"}) == ""
+    assert message_text_for_send("", None, None, None, None) == ""
+
+
+def test_deletion_helpers_filter_only_for_current_user():
+    assert normalize_deleted_for({"u1": True, "u2": False, "": True, "u3": 1}) == {"u1", "u3"}
+    assert normalize_deleted_for("bad") == set()
+    assert is_deleted_for({"deleted_for": {"u1": True}}, "u1")
+    assert not is_deleted_for({"deleted_for": {"u1": True}}, "u2")
+    assert not is_deleted_for({"deleted_for": {"u1": True}}, None)
+    messages = [
+        {"_id": "a", "text": "1"},
+        {"_id": "b", "text": "2", "deleted_for": {"u1": True}},
+        {"_id": "c", "text": "3", "deleted_for": {"u2": True}},
+    ]
+    assert [m["_id"] for m in visible_messages_for(messages, "u1")] == ["a", "c"]
+    assert [m["_id"] for m in visible_messages_for(messages, "u2")] == ["a", "b"]
+    assert [m["_id"] for m in visible_messages_for(messages, None)] == ["a", "b", "c"]
+    assert visible_messages_for("bad", "u1") == []
+    assert message_deleted_for_path(f"{DB}/messages", "m1", "u1") == f"{DB}/messages/m1/deleted_for/u1"
+
+
+def test_responsive_dialog_size_fits_narrow_screens():
+    assert responsive_dialog_size(360, 640) == (296, 440)
+    assert responsive_dialog_size(1200, 900) == (460, 520)
+    assert responsive_dialog_size(None, None) == (296, 440)
+    assert responsive_dialog_size(200, 300) == (240, 240)
+
+
+def test_main_clients_wire_video_deletion_and_responsive_dialogs():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        for snippet in (
+            'tooltip="Прикрепить фото или видео"',
+            "file_type=ft.FilePickerFileType.MEDIA",
+            "make_video_payload",
+            "normalize_video_payload(",
+            "video_download_data(",
+            "save_video",
+            'tooltip="Скачать видео"',
+            'data["video"] = dict(video_to_send)',
+            "pending_video",
+            "video_preview",
+            'content=ft.Text("Удалить у всех")',
+            'content=ft.Text("Удалить у себя")',
+            "delete_message_for_everyone",
+            "delete_message_for_self",
+            "message_deleted_for_path",
+            "visible_messages_for(",
+            "responsive_dialog_size(page.width, page.height)",
+            "wrap=True",
+            "scroll=ft.ScrollMode.AUTO",
+        ):
+            assert snippet in text, (name, snippet)
+        assert "width=460, height=520" not in text
+
+
+def test_database_rules_validate_video_and_deleted_for_fields():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    global_msg = rules["messages"]["$msgId"]
+    dm_msg = rules["dms"]["$chatKey"]["messages"]["$msgId"]
+    for node in (global_msg, dm_msg):
+        video_rule = node["video"][".validate"]
+        assert "name" in video_rule and "size" in video_rule and "type" in video_rule and "data" in video_rule
+        assert "2000000" in video_rule and "2800000" in video_rule
+        assert r"video\/" in video_rule and "base64" in video_rule
+        deleted_rule = node["deleted_for"]["$uid"][".write"]
+        assert "auth.uid === $uid" in deleted_rule
+        assert "newData.val() === true" in deleted_rule
+    assert "root.child('messages').child($msgId).exists()" in global_msg["deleted_for"]["$uid"][".write"]
+    assert "root.child('dms').child($chatKey).child('messages').child($msgId).exists()" in dm_msg["deleted_for"]["$uid"][".write"]

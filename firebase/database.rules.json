@@ -74,6 +74,14 @@
         "file": {
           ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*;base64,[A-Za-z0-9+\\/=]+$/))"
         },
+        "video": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^video\\/(mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg)$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:video\\/(mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg);base64,[A-Za-z0-9+\\/=]+$/))"
+        },
+        "deleted_for": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true)"
+          }
+        },
         "reply_to": {
           ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"
         },
@@ -103,6 +111,14 @@
             },
             "file": {
               ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:[A-Za-z0-9][A-Za-z0-9.+-]*\\/[A-Za-z0-9][A-Za-z0-9.+-]*;base64,[A-Za-z0-9+\\/=]+$/))"
+            },
+            "video": {
+              ".validate": "!newData.exists() || (newData.hasChildren(['name', 'size', 'type', 'data']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 120 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 2000000 && newData.child('type').isString() && newData.child('type').val().length > 0 && newData.child('type').val().length <= 120 && newData.child('type').val().matches(/^video\\/(mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg)$/) && newData.child('data').isString() && newData.child('data').val().length <= 2800000 && newData.child('data').val().matches(/^data:video\\/(mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg);base64,[A-Za-z0-9+\\/=]+$/))"
+            },
+            "deleted_for": {
+              "$uid": {
+                ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && auth.uid === $uid && root.child('dms').child($chatKey).child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true)"
+              }
             },
             "reply_to": {
               ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"

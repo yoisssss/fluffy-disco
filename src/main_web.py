@@ -18,6 +18,8 @@ from aiva_core import (
     REACTION_EMOJIS,
     STICKERS,
     STICKER_TEXT_FALLBACK,
+    VIDEO_EXTENSION_MIMES,
+    VIDEO_TEXT_FALLBACK,
     admin_session_payload,
     dm_chat_key,
     file_download_data,
@@ -31,6 +33,8 @@ from aiva_core import (
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
+    make_video_payload,
+    message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
     messages_path,
@@ -41,12 +45,16 @@ from aiva_core import (
     normalize_reactions,
     normalize_reply,
     normalize_sticker_id,
+    normalize_video_payload,
     notification_text,
     parse_messages,
     parse_verified_uids,
     presence_payload,
+    responsive_dialog_size,
     utc_now_iso,
     utc_now_ms,
+    video_download_data,
+    visible_messages_for,
     with_auth_param,
 )
 
@@ -643,7 +651,7 @@ def main(page: ft.Page):
             res = await get_req(url)
             if res.status != 200:
                 return None
-            return parse_messages(await res.json())
+            return visible_messages_for(parse_messages(await res.json()), current_uid)
         except Exception as ex:
             log.debug("notify fetch %s: %s", chat_id, ex)
             return None
@@ -1054,10 +1062,11 @@ def main(page: ft.Page):
             send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
             attach_button = ft.IconButton(
                 icon=ft.Icons.IMAGE_OUTLINED,
-                tooltip="Прикрепить изображение",
+                tooltip="Прикрепить фото или видео",
                 action=ft.PickFiles(
                     image_picker,
-                    file_type=ft.FilePickerFileType.IMAGE,
+                    dialog_title="Выберите фото или видео",
+                    file_type=ft.FilePickerFileType.MEDIA,
                     allow_multiple=False,
                     with_data=True,
                     compression_quality=80,
@@ -1082,6 +1091,7 @@ def main(page: ft.Page):
             pending_image = None
             pending_sticker = None
             pending_file = None
+            pending_video = None
             image_preview_image = ft.Image(
                 src="",
                 width=64,
@@ -1136,6 +1146,21 @@ def main(page: ft.Page):
                         icon_size=16,
                         tooltip="Убрать файл",
                         on_click=lambda e: clear_pending_file(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
+            video_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            video_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=24),
+                    ft.Container(content=video_preview_text, expand=True),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Убрать видео",
+                        on_click=lambda e: clear_pending_video(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 padding=ft.Padding.symmetric(horizontal=8, vertical=4),
@@ -1224,6 +1249,16 @@ def main(page: ft.Page):
                 _reset_pending_file()
                 page.update()
 
+            def _reset_pending_video():
+                nonlocal pending_video
+                pending_video = None
+                video_preview.visible = False
+                video_preview_text.value = ""
+
+            def clear_pending_video(e=None):
+                _reset_pending_video()
+                page.update()
+
             def pick_sticker(sticker_id):
                 nonlocal pending_sticker
                 sticker = STICKERS.get(sticker_id)
@@ -1231,6 +1266,7 @@ def main(page: ft.Page):
                     return
                 _reset_pending_image()
                 _reset_pending_file()
+                _reset_pending_video()
                 pending_sticker = sticker_id
                 sticker_preview_image.src = sticker["asset"]
                 sticker_preview_text.value = f"Стикер: {sticker['label']}"
@@ -1256,7 +1292,11 @@ def main(page: ft.Page):
                             fit=ft.BoxFit.CONTAIN,
                             semantics_label=meta["label"],
                         ),
-                        ft.Text(meta["label"], size=11, no_wrap=True),
+                        ft.Text(
+                            meta["label"], size=10, no_wrap=True,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                            text_align=ft.TextAlign.CENTER, width=68,
+                        ),
                     ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2, tight=True),
                     width=78,
                     padding=4,
@@ -1269,30 +1309,51 @@ def main(page: ft.Page):
             sticker_dialog = ft.AlertDialog(
                 title=ft.Text("Стикеры"),
                 content=ft.Column(
-                    [ft.Row(sticker_cells[i:i + 4], spacing=8, alignment=ft.MainAxisAlignment.CENTER)
-                     for i in range(0, len(sticker_cells), 4)],
+                    [ft.Row(
+                        sticker_cells,
+                        wrap=True,
+                        spacing=8,
+                        run_spacing=8,
+                        alignment=ft.MainAxisAlignment.CENTER,
+                    )],
                     spacing=8,
                     tight=True,
+                    scroll=ft.ScrollMode.AUTO,
                 ),
                 actions=[ft.TextButton("Закрыть", on_click=close_sticker_picker)],
+                inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
+                content_padding=ft.Padding.symmetric(horizontal=8, vertical=8),
             )
             page.overlay.append(sticker_dialog)
 
             async def on_image_picked(e):
-                nonlocal pending_image
+                nonlocal pending_image, pending_video
                 files = getattr(e, "files", None) or []
                 if not files:
                     return
                 picked = files[0]
                 chat_id = active_chat_id
+                picked_name = str(getattr(picked, "name", None) or "")
+                picked_mime = str(
+                    getattr(picked, "mime_type", None) or getattr(picked, "type", None) or ""
+                ).lower()
+                picked_ext = picked_name.rsplit(".", 1)[-1].lower() if "." in picked_name else ""
+                is_video = picked_mime.startswith("video/") or picked_ext in VIDEO_EXTENSION_MIMES
                 try:
                     raw = getattr(picked, "bytes", None)
                     if not raw:
                         raise ValueError("Не удалось прочитать выбранный файл.")
-                    data_url = make_image_data_url(raw)
+                    if is_video:
+                        video_payload = await asyncio.to_thread(
+                            make_video_payload, raw, picked_name or None, picked_mime or None,
+                        )
+                        data_url = None
+                    else:
+                        data_url = make_image_data_url(raw)
+                        video_payload = None
                 except Exception as ex:
-                    log.debug("image pick: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось обработать изображение."))
+                    log.debug("media pick: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось обработать файл."))
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1300,10 +1361,19 @@ def main(page: ft.Page):
                     return
                 _reset_pending_sticker()
                 _reset_pending_file()
-                pending_image = data_url
-                image_preview_image.src = data_url
-                image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
-                image_preview.visible = True
+                if is_video:
+                    _reset_pending_image()
+                    pending_video = video_payload
+                    video_preview_text.value = (
+                        f"Видео: {video_payload['name']} (~{format_file_size(video_payload['size'])})"
+                    )
+                    video_preview.visible = True
+                else:
+                    _reset_pending_video()
+                    pending_image = data_url
+                    image_preview_image.src = data_url
+                    image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
+                    image_preview.visible = True
                 page.update()
 
             image_picker.on_result = lambda e: page.run_task(on_image_picked, e)
@@ -1330,6 +1400,7 @@ def main(page: ft.Page):
                     return
                 _reset_pending_image()
                 _reset_pending_sticker()
+                _reset_pending_video()
                 pending_file = file_payload
                 file_preview_text.value = (
                     f"Файл: {file_payload['name']} (~{format_file_size(file_payload['size'])})"
@@ -1364,6 +1435,37 @@ def main(page: ft.Page):
                     result_text = "Изображение сохранено"
                 elif page.web:
                     result_text = "Скачивание изображения началось"
+                else:
+                    return
+                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar.open = True
+                page.update()
+
+            async def save_video(message_id, video_raw):
+                prepared = video_download_data(video_raw, message_id)
+                if not prepared:
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить видео к скачиванию."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                video_bytes, file_name = prepared
+                try:
+                    saved_to = await image_picker.save_file(
+                        dialog_title="Сохранить видео",
+                        file_name=file_name,
+                        file_type=ft.FilePickerFileType.VIDEO,
+                        src_bytes=video_bytes,
+                    )
+                except Exception as ex:
+                    log.debug("video save: %s", ex)
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить видео. Попробуйте ещё раз."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if saved_to:
+                    result_text = "Видео сохранено"
+                elif page.web:
+                    result_text = "Скачивание видео началось"
                 else:
                     return
                 page.snack_bar = ft.SnackBar(ft.Text(result_text))
@@ -1449,6 +1551,39 @@ def main(page: ft.Page):
                     page.snack_bar.open = True
                     page.update()
 
+            async def delete_message_for_everyone(message_id):
+                chat_id = active_chat_id
+                if not message_id or not chat_id:
+                    return
+                try:
+                    url = f"{messages_path(DB_URL, chat_id, current_uid)}/{message_id}.json"
+                    res = await delete_req(url)
+                    if res.status not in (200, 204):
+                        raise Exception(str(res.status))
+                except Exception:
+                    log.exception("Не удалось удалить сообщение у всех")
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение. Проверьте интернет."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+
+            async def delete_message_for_self(message_id):
+                chat_id = active_chat_id
+                if not message_id or not chat_id or not current_uid:
+                    return
+                try:
+                    db_path = messages_path(DB_URL, chat_id, current_uid)
+                    url = f"{message_deleted_for_path(db_path, message_id, current_uid)}.json"
+                    res = await put_req(url, True)
+                    if res.status not in (200, 204):
+                        raise Exception(str(res.status))
+                except Exception:
+                    log.exception("Не удалось удалить сообщение у себя")
+                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение. Проверьте интернет."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+
             def create_bubble(data, users_map=None, online_map=None):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
@@ -1525,11 +1660,41 @@ def main(page: ft.Page):
                         border_radius=10,
                         padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                     ))
+                video_info = normalize_video_payload(data.get('video'))
+                if video_info:
+                    content_controls.append(ft.Container(
+                        content=ft.Row([
+                            ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=28, color=txt_color),
+                            ft.Container(
+                                content=ft.Column([
+                                    ft.Text(
+                                        video_info["name"], size=13, weight=ft.FontWeight.BOLD,
+                                        color=txt_color, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
+                                        no_wrap=False,
+                                    ),
+                                    ft.Text(
+                                        f"Видео · {format_file_size(video_info['size'])}", size=11,
+                                        color=txt_color, opacity=0.8,
+                                    ),
+                                ], spacing=0, tight=True),
+                                expand=True,
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DOWNLOAD, icon_size=18, width=36, height=36,
+                                tooltip="Скачать видео", icon_color=txt_color,
+                                on_click=lambda e, mid=msg_id, v=video_info: page.run_task(save_video, mid, v),
+                            ),
+                        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        bgcolor=ft.Colors.with_opacity(0.12, txt_color),
+                        border_radius=10,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    ))
                 text_value = str(data.get('text') or '')
                 hide_fallback = (
                     (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK)
                     or (sticker_id and text_value.strip() == STICKER_TEXT_FALLBACK)
                     or (file_info and text_value.strip() == FILE_TEXT_FALLBACK)
+                    or (video_info and text_value.strip() == VIDEO_TEXT_FALLBACK)
                 )
                 if text_value and not hide_fallback:
                     content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
@@ -1540,6 +1705,16 @@ def main(page: ft.Page):
                         tooltip="Скачать изображение", icon_color=txt_color,
                         on_click=lambda e, mid=msg_id, raw=img_src: page.run_task(save_image, mid, raw),
                     ))
+                delete_items = []
+                if is_own:
+                    delete_items.append(ft.PopupMenuItem(
+                        content=ft.Text("Удалить у всех"),
+                        on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_everyone, mid),
+                    ))
+                delete_items.append(ft.PopupMenuItem(
+                    content=ft.Text("Удалить у себя"),
+                    on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_self, mid),
+                ))
                 footer_controls.extend([
                     ft.IconButton(
                         icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
@@ -1554,6 +1729,10 @@ def main(page: ft.Page):
                             )
                             for name, emoji in REACTION_EMOJIS.items()
                         ],
+                    ),
+                    ft.PopupMenuButton(
+                        icon=ft.Icons.DELETE_OUTLINE, icon_size=16, tooltip="Удалить",
+                        items=delete_items,
                     ),
                 ])
                 content_controls.append(ft.Row(footer_controls, spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
@@ -1650,6 +1829,7 @@ def main(page: ft.Page):
                 _reset_pending_image()
                 _reset_pending_sticker()
                 _reset_pending_file()
+                _reset_pending_video()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -1688,7 +1868,7 @@ def main(page: ft.Page):
                             for uid, raw in presence_map.items()
                         } if isinstance(presence_map, dict) else {}
                         data = await (await get_req(f"{db_path}.json")).json()
-                        valid_msgs = parse_messages(data)
+                        valid_msgs = visible_messages_for(parse_messages(data), current_uid)
                         messages_sig = tuple(
                             (
                                 m.get('_id'), m.get('uid'), m.get('user'),
@@ -1697,6 +1877,7 @@ def main(page: ft.Page):
                                 normalize_image_data_url(m.get('image')),
                                 normalize_sticker_id(m.get('sticker')),
                                 normalize_file_payload(m.get('file')),
+                                normalize_video_payload(m.get('video')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -1724,14 +1905,17 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker, pending_file
+                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker, pending_file, pending_video
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
                 text_value = (new_message.value or "").strip()
                 image_to_send = pending_image
                 sticker_to_send = pending_sticker
                 file_to_send = pending_file
-                text_to_send = message_text_for_send(text_value, image_to_send, sticker_to_send, file_to_send)
+                video_to_send = pending_video
+                text_to_send = message_text_for_send(
+                    text_value, image_to_send, sticker_to_send, file_to_send, video_to_send,
+                )
                 if not text_to_send: return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
@@ -1750,6 +1934,8 @@ def main(page: ft.Page):
                         data["image"] = image_to_send
                     if sticker_to_send:
                         data["sticker"] = sticker_to_send
+                    if video_to_send:
+                        data["video"] = dict(video_to_send)
                     if file_to_send:
                         data["file"] = dict(file_to_send)
                     if reply_target:
@@ -1765,6 +1951,8 @@ def main(page: ft.Page):
                         _reset_pending_sticker()
                     if pending_file == file_to_send:
                         _reset_pending_file()
+                    if pending_video == video_to_send:
+                        _reset_pending_video()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
@@ -1966,10 +2154,17 @@ def main(page: ft.Page):
                 def close_req(e2):
                     close_panel()
 
+                _admin_w, _admin_h = responsive_dialog_size(page.width, page.height)
                 admin_dialog = ft.AlertDialog(
                     title=ft.Text("Админ-панель"),
-                    content=ft.Container(content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True, spacing=8), width=460, height=520),
+                    content=ft.Container(
+                        content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True, spacing=8),
+                        width=_admin_w,
+                        height=_admin_h,
+                    ),
                     actions=[ft.TextButton("Закрыть", on_click=close_req)],
+                    inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
+                    content_padding=ft.Padding.symmetric(horizontal=8, vertical=8),
                 )
                 page.overlay.append(admin_dialog)
                 admin_dialog.open = True
@@ -2107,7 +2302,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, file_preview, ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
+                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, file_preview, video_preview, ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 

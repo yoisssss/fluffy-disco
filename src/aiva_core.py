@@ -52,12 +52,17 @@ def version_tuple(value: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
     """Превращает версию в кортеж, пригодный для сравнения.
 
     Пример: ``beta-0.2.0`` -> ``((0, 2, 0), (98, 101, 116, 97))``.
+    Буквенный компонент после цифр (``beta-0.2.b``) трактуется как
+    продолжение числовой версии: ``a`` -> 10, ``b`` -> 11 и т. д.
     """
     try:
         text = str(value).strip().lower()
-        numbers = tuple(int(part) for part in re.findall(r"\d+", text))
+        numbers = [int(part) for part in re.findall(r"\d+", text)]
+        letter_part = re.search(r"\d+(?:\.\d+)*\.([a-z])(?:$|[-+_])", text)
+        if letter_part:
+            numbers.append(10 + ord(letter_part.group(1)) - ord("a"))
         letters = tuple(ord(char) for char in re.findall(r"[a-z]", text))
-        return (numbers, letters)
+        return (tuple(numbers), letters)
     except Exception:
         return ((0,), ())
 
@@ -186,6 +191,38 @@ FILE_DATA_URL_RE = re.compile(
     r"^data:(?P<mime>[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+-]*);base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
 )
 FILE_MIME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+-]*$")
+
+# Видео из того же медиа-пикера, что и фото, тоже храним прямо в RTDB как
+# base64 data URL (без Firebase Storage). Лимиты совпадают с файлами, чтобы
+# сообщение оставалось в пределах допустимого размера записи RTDB.
+VIDEO_TEXT_FALLBACK = "Видео"
+VIDEO_MAX_BYTES = 2_000_000
+VIDEO_MAX_DATA_URL_CHARS = 2_800_000
+VIDEO_MIME_TYPES = frozenset({
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/x-m4v",
+    "video/3gpp",
+    "video/x-matroska",
+    "video/x-msvideo",
+    "video/ogg",
+})
+VIDEO_EXTENSION_MIMES = {
+    "mp4": "video/mp4",
+    "m4v": "video/x-m4v",
+    "webm": "video/webm",
+    "mov": "video/quicktime",
+    "3gp": "video/3gpp",
+    "mkv": "video/x-matroska",
+    "avi": "video/x-msvideo",
+    "ogv": "video/ogg",
+    "ogg": "video/ogg",
+}
+VIDEO_MIME_PATTERN = r"video/(?:mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg)"
+VIDEO_DATA_URL_RE = re.compile(
+    r"^data:(?P<mime>video/(?:mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg));base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
+)
 
 # Встроенные стикеры: в сообщении храним только id, а картинка лежит в assets.
 STICKER_TEXT_FALLBACK = "Стикер"
@@ -463,6 +500,147 @@ def format_file_size(size: Any) -> str:
     return f"{formatted} МБ"
 
 
+def _normalize_video_mime(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    return value if value in VIDEO_MIME_TYPES else ""
+
+
+def guess_video_mime(name: Any, raw_mime: Any = None) -> str:
+    """MIME-тип видео по явному значению, расширению или сигнатуре имени."""
+    explicit = _normalize_video_mime(raw_mime)
+    if explicit:
+        return explicit
+    text = str(name or "").strip().lower()
+    extension = text.rsplit(".", 1)[-1] if "." in text else ""
+    if extension in VIDEO_EXTENSION_MIMES:
+        return VIDEO_EXTENSION_MIMES[extension]
+    try:
+        guessed, _ = mimetypes.guess_type(text)
+    except Exception:
+        guessed = None
+    return _normalize_video_mime(guessed) or "video/mp4"
+
+
+def _parse_video_data_url(
+    raw: Any,
+    max_chars: int = VIDEO_MAX_DATA_URL_CHARS,
+) -> tuple[str, str] | None:
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or max_chars <= 0 or len(value) > max_chars:
+        return None
+    match = VIDEO_DATA_URL_RE.fullmatch(value)
+    if not match:
+        return None
+    mime = match.group("mime").lower()
+    if not _normalize_video_mime(mime):
+        return None
+    payload = match.group("payload")
+    if len(payload) % 4 == 1 or ("=" in payload and len(payload) % 4 != 0):
+        return None
+    return mime, payload
+
+
+def decode_video_data_url(raw: Any) -> tuple[bytes, str] | None:
+    """Декодирует допустимый видео data URL в байты и MIME-тип."""
+    parsed = _parse_video_data_url(raw)
+    if not parsed:
+        return None
+    mime, payload = parsed
+    payload += "=" * (-len(payload) % 4)
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except Exception:
+        return None
+    if not data or len(data) > VIDEO_MAX_BYTES:
+        return None
+    return data, mime
+
+
+def normalize_video_payload(raw: Any) -> dict[str, Any] | None:
+    """Проверяет вложение ``video`` из сообщения RTDB и возвращает его копию."""
+    if not isinstance(raw, dict):
+        return None
+    name = safe_file_name(raw.get("name"), fallback="")
+    if not name:
+        return None
+    size_raw = raw.get("size")
+    if isinstance(size_raw, bool):
+        return None
+    try:
+        size = int(size_raw)
+    except (TypeError, ValueError):
+        return None
+    if size_raw != size or size <= 0 or size > VIDEO_MAX_BYTES:
+        return None
+    mime = _normalize_video_mime(raw.get("type"))
+    if not mime:
+        return None
+    parsed = _parse_video_data_url(raw.get("data"))
+    if not parsed:
+        return None
+    data_mime, payload = parsed
+    if data_mime != mime:
+        return None
+    decoded_size = (len(payload) * 3) // 4 - payload.count("=")
+    if decoded_size != size:
+        return None
+    data_url = f"data:{mime};base64,{payload}"
+    if len(data_url) > VIDEO_MAX_DATA_URL_CHARS:
+        return None
+    return {"name": name, "size": size, "type": mime, "data": data_url}
+
+
+def make_video_payload(raw: bytes, name: Any, mime: Any = None) -> dict[str, Any]:
+    """Готовит видео к отправке в RTDB: имя, размер, MIME и base64 data URL."""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("Не удалось прочитать видео.")
+    raw_bytes = bytes(raw)
+    if not raw_bytes:
+        raise ValueError("Видео пустое.")
+    if len(raw_bytes) > VIDEO_MAX_BYTES:
+        limit_mb = max(1, VIDEO_MAX_BYTES // 1_000_000)
+        raise ValueError(f"Видео слишком большое (максимум {limit_mb} МБ).")
+    safe_name = safe_file_name(name, fallback="aiva_video.mp4")
+    video_mime = guess_video_mime(safe_name, mime)
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    payload = normalize_video_payload({
+        "name": safe_name,
+        "size": len(raw_bytes),
+        "type": video_mime,
+        "data": f"data:{video_mime};base64,{encoded}",
+    })
+    if payload is None:
+        raise ValueError("Не удалось подготовить видео к отправке.")
+    return payload
+
+
+def video_download_filename(raw_name: Any, message_id: Any = "") -> str:
+    """Безопасное имя файла для скачивания видео из сообщения."""
+    safe_name = safe_file_name(raw_name, fallback="")
+    if safe_name:
+        return safe_name
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(message_id or "").strip()).strip("_")
+    if safe_id:
+        return f"aiva_video_{safe_id[:48]}.mp4"
+    return "aiva_video.mp4"
+
+
+def video_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | None:
+    """Готовит байты и имя файла для скачивания видео из сообщения."""
+    payload = normalize_video_payload(raw)
+    if not payload:
+        return None
+    decoded = decode_video_data_url(payload["data"])
+    if not decoded:
+        return None
+    data, _ = decoded
+    if len(data) != payload["size"]:
+        return None
+    return data, video_download_filename(payload["name"], message_id)
+
+
 def make_image_data_url(
     raw: bytes,
     *,
@@ -571,8 +749,14 @@ def normalize_sticker_id(raw: Any) -> str | None:
     return value if value in STICKERS else None
 
 
-def message_text_for_send(text: Any, image: Any = None, sticker: Any = None, file: Any = None) -> str:
-    """Текст сообщения: подпись пользователя, «Фото», «Стикер» или «Файл» без подписи."""
+def message_text_for_send(
+    text: Any,
+    image: Any = None,
+    sticker: Any = None,
+    file: Any = None,
+    video: Any = None,
+) -> str:
+    """Текст сообщения: подпись пользователя, «Фото», «Стикер», «Видео» или «Файл»."""
     value = str(text or "").strip()
     if value:
         return value
@@ -580,6 +764,8 @@ def message_text_for_send(text: Any, image: Any = None, sticker: Any = None, fil
         return STICKER_TEXT_FALLBACK
     if normalize_image_data_url(image):
         return IMAGE_TEXT_FALLBACK
+    if normalize_video_payload(video):
+        return VIDEO_TEXT_FALLBACK
     if normalize_file_payload(file):
         return FILE_TEXT_FALLBACK
     return ""
@@ -608,6 +794,63 @@ def parse_messages(data: Any) -> list[dict[str, Any]]:
             messages.append(message)
     messages.sort(key=lambda item: (str(item.get("timestamp") or ""), str(item.get("_id") or "")))
     return messages
+
+
+def normalize_deleted_for(raw: Any) -> set[str]:
+    """Множество uid, скрывших сообщение только у себя (``deleted_for``)."""
+    if not isinstance(raw, dict):
+        return set()
+    return {
+        str(uid)
+        for uid, value in raw.items()
+        if str(uid).strip() and (value is True or value == 1)
+    }
+
+
+def is_deleted_for(message: Any, uid: str | None) -> bool:
+    """True, если сообщение скрыто для указанного пользователя."""
+    if not isinstance(message, dict) or not uid:
+        return False
+    return str(uid) in normalize_deleted_for(message.get("deleted_for"))
+
+
+def visible_messages_for(messages: Any, uid: str | None) -> list[dict[str, Any]]:
+    """Фильтрует сообщения, удалённые «только у себя» для ``uid``."""
+    if not isinstance(messages, list):
+        return []
+    return [
+        message
+        for message in messages
+        if isinstance(message, dict) and not is_deleted_for(message, uid)
+    ]
+
+
+def message_deleted_for_path(db_path: str, message_id: str, uid: str) -> str:
+    """Путь флага «удалить у себя» для сообщения (без ``.json``)."""
+    return f"{db_path}/{message_id}/deleted_for/{uid}"
+
+
+def responsive_dialog_size(
+    page_width: Any,
+    page_height: Any,
+    *,
+    max_width: int = 460,
+    max_height: int = 520,
+    min_width: int = 240,
+    min_height: int = 240,
+) -> tuple[int, int]:
+    """Размер содержимого диалога, который помещается на узком экране."""
+    try:
+        width_value = float(page_width) if page_width else 360.0
+    except (TypeError, ValueError):
+        width_value = 360.0
+    try:
+        height_value = float(page_height) if page_height else 640.0
+    except (TypeError, ValueError):
+        height_value = 640.0
+    width = int(max(min_width, min(max_width, width_value - 64)))
+    height = int(max(min_height, min(max_height, height_value - 200)))
+    return width, height
 
 
 def normalize_reactions(raw: Any) -> dict[str, list[str]]:
