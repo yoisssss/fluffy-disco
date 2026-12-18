@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Package a `flet build windows` output directory into an Inno Setup installer.
+"""Package Aiva as a portable single-file Windows executable.
 
-The workflow builds the Flutter Windows app into `build/windows`, where the
-application executable is `Aiva.exe`. This script verifies that output, creates
-an `.ico` from the app icon, invokes Inno Setup (`ISCC.exe`) with
-`tools/windows_installer.iss`, and checks that `aiva-windows.exe` was produced.
+``flet pack`` runs PyInstaller with the Flet desktop client and produces one
+self-contained ``aiva-windows.exe`` that starts directly without installation.
+This script prepares the ``.ico``, reads the app version from ``pyproject.toml``
+for the executable metadata, runs ``flet pack`` and verifies the resulting PE
+file.
 """
 
 from __future__ import annotations
@@ -16,16 +17,19 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-APP_EXE_NAME = "Aiva.exe"
-INSTALLER_NAME = "aiva-windows.exe"
-DEFAULT_APP_DIR = REPO_ROOT / "build" / "windows"
-DEFAULT_OUT_DIR = REPO_ROOT / "build" / "windows-installer"
-DEFAULT_ISS = REPO_ROOT / "tools" / "windows_installer.iss"
+APP_NAME = "aiva-windows"
+EXE_NAME = f"{APP_NAME}.exe"
+PRODUCT_NAME = "Aiva"
+PRODUCT_DESCRIPTION = "Aiva Messenger - portable single-file app"
+DEFAULT_SCRIPT = REPO_ROOT / "src" / "main.py"
+DEFAULT_OUT_DIR = REPO_ROOT / "build" / "windows-portable"
 DEFAULT_ICON_SOURCE = REPO_ROOT / "src" / "assets" / "icon.png"
 DEFAULT_PYPROJECT = REPO_ROOT / "pyproject.toml"
+MIN_EXE_BYTES = 10_000_000
 
 
 def numeric_version(raw: str) -> str:
@@ -57,7 +61,7 @@ def make_icon(source: Path, target: Path) -> None:
     try:
         from PIL import Image
     except Exception as exc:
-        raise SystemExit(f"Pillow is required to generate the installer icon: {exc}") from exc
+        raise SystemExit(f"Pillow is required to generate the executable icon: {exc}") from exc
     target.parent.mkdir(parents=True, exist_ok=True)
     with Image.open(source) as image:
         image.convert("RGBA").save(
@@ -67,112 +71,109 @@ def make_icon(source: Path, target: Path) -> None:
         )
 
 
-def find_iscc(explicit: str | None = None) -> Path:
-    candidates: list[str | None] = [explicit, os.environ.get("ISCC_PATH")]
-    for name in ("ISCC.exe", "iscc.exe", "ISCC", "iscc"):
-        candidates.append(shutil.which(name))
-    for env_name in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"):
-        base = os.environ.get(env_name)
-        if base:
-            candidates.append(str(Path(base) / "Inno Setup 6" / "ISCC.exe"))
-            candidates.append(str(Path(base) / "Inno Setup 7" / "ISCC.exe"))
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    if local_app_data:
-        candidates.append(str(Path(local_app_data) / "Programs" / "Inno Setup 6" / "ISCC.exe"))
+def find_flet(explicit: str | None = None) -> str:
+    candidates: list[str | None] = [explicit, os.environ.get("FLET_PATH"), shutil.which("flet")]
+    bindir = Path(sys.executable).resolve().parent
+    for name in ("flet.exe", "flet.cmd", "flet"):
+        candidates.append(str(bindir / name))
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
-            return Path(candidate)
-    raise SystemExit(
-        "Inno Setup compiler (ISCC.exe) not found. Install Inno Setup 6 or pass --iscc / set ISCC_PATH."
-    )
+            return str(candidate)
+    raise SystemExit('flet CLI not found. Install Flet (pip install "flet[all]" pyinstaller) or pass --flet.')
 
 
-def build_installer(
-    app_dir: Path,
+def build_portable(
     out_dir: Path,
-    iss_path: Path,
-    icon_source: Path,
-    pyproject: Path,
-    build_number: str,
-    iscc: str | None = None,
+    script: Path = DEFAULT_SCRIPT,
+    icon_source: Path = DEFAULT_ICON_SOURCE,
+    pyproject: Path = DEFAULT_PYPROJECT,
+    flet: str | None = None,
 ) -> Path:
-    app_dir = app_dir.resolve()
+    script = script.resolve()
     out_dir = out_dir.resolve()
-    iss_path = iss_path.resolve()
-    expected_exe = app_dir / APP_EXE_NAME
-    if not expected_exe.is_file():
-        found = sorted(p.name for p in app_dir.glob("*.exe")) if app_dir.is_dir() else []
-        raise SystemExit(f"{expected_exe} not found; .exe files in app output: {found}")
-    if not iss_path.is_file():
-        raise SystemExit(f"Inno Setup script not found: {iss_path}")
+    icon_source = icon_source.resolve()
+    pyproject = pyproject.resolve()
+    if not script.is_file():
+        raise SystemExit(f"Application script not found: {script}")
     if not icon_source.is_file():
         raise SystemExit(f"Application icon not found: {icon_source}")
+    if not pyproject.is_file():
+        raise SystemExit(f"pyproject.toml not found: {pyproject}")
 
     raw_version = read_pyproject_version(pyproject)
     app_version_numeric = numeric_version(raw_version)
-    compiler = find_iscc(iscc)
+    flet_cmd = find_flet(flet)
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    icon_path = out_dir / "aiva.ico"
-    make_icon(icon_source, icon_path)
-    installer_path = out_dir / INSTALLER_NAME
-    if installer_path.exists():
-        installer_path.unlink()
+    exe_path = out_dir / EXE_NAME
+    if exe_path.exists():
+        exe_path.unlink()
 
-    env = os.environ.copy()
-    env.update(
-        {
-            "AIVA_APP_VERSION": raw_version,
-            "AIVA_APP_VERSION_NUMERIC": app_version_numeric,
-            "AIVA_BUILD_NUMBER": str(build_number),
-            "AIVA_APP_SOURCE": str(app_dir),
-            "AIVA_INSTALLER_OUTPUT": str(out_dir),
-            "AIVA_INSTALLER_ICON": str(icon_path),
-        }
-    )
-    print(
-        f"Compiling {installer_path.name}: app_version={raw_version} ({app_version_numeric}), "
-        f"build={build_number}, source={expected_exe}"
-    )
-    subprocess.run([str(compiler), "/Qp", str(iss_path)], env=env, check=True)
-    if not installer_path.is_file():
-        raise SystemExit(f"Inno Setup did not produce {installer_path}")
-    size = installer_path.stat().st_size
-    if size < 1_000_000:
-        raise SystemExit(f"Installer is unexpectedly small: {installer_path} ({size} bytes)")
-    with installer_path.open("rb") as handle:
+    # Keep the icon outside build/: `flet pack -y` recreates the build directory.
+    with tempfile.TemporaryDirectory(prefix="aiva-win-icon-") as temp_dir:
+        icon_path = Path(temp_dir) / "aiva.ico"
+        make_icon(icon_source, icon_path)
+        cmd = [
+            flet_cmd,
+            "pack",
+            str(script),
+            "-y",
+            "--name",
+            APP_NAME,
+            "--icon",
+            str(icon_path),
+            "--distpath",
+            str(out_dir),
+            "--product-name",
+            PRODUCT_NAME,
+            "--file-description",
+            PRODUCT_DESCRIPTION,
+            "--product-version",
+            raw_version,
+            "--file-version",
+            app_version_numeric,
+            "--company-name",
+            "LevMinecraft",
+            "--copyright",
+            "Aiva Messenger by yoisss",
+        ]
+        print(
+            f"Packaging portable {EXE_NAME}: app_version={raw_version} ({app_version_numeric}), "
+            f"source={script}, output={out_dir}"
+        )
+        subprocess.run(cmd, cwd=temp_dir, check=True)
+
+    if not exe_path.is_file():
+        found = sorted(p.name for p in out_dir.glob("*.exe")) if out_dir.is_dir() else []
+        raise SystemExit(f"Portable EXE not produced: {exe_path}; .exe files in output: {found}")
+    size = exe_path.stat().st_size
+    if size < MIN_EXE_BYTES:
+        raise SystemExit(f"Portable EXE is unexpectedly small: {exe_path} ({size} bytes)")
+    with exe_path.open("rb") as handle:
         if handle.read(2) != b"MZ":
-            raise SystemExit(f"Installer is not a Windows PE executable: {installer_path}")
-    print(f"Created {installer_path} ({size} bytes)")
-    return installer_path
+            raise SystemExit(f"Portable EXE is not a Windows PE executable: {exe_path}")
+    print(f"Created {exe_path} ({size} bytes)")
+    return exe_path
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app-dir", type=Path, default=DEFAULT_APP_DIR)
+    parser.add_argument("--script", type=Path, default=DEFAULT_SCRIPT)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
-    parser.add_argument("--iss", type=Path, default=DEFAULT_ISS)
     parser.add_argument("--icon", type=Path, default=DEFAULT_ICON_SOURCE)
     parser.add_argument("--pyproject", type=Path, default=DEFAULT_PYPROJECT)
-    parser.add_argument(
-        "--build-number",
-        default=os.environ.get("GITHUB_RUN_NUMBER", "0"),
-        help="Windows build number shown in app metadata (default: GITHUB_RUN_NUMBER or 0)",
-    )
-    parser.add_argument("--iscc", default=None, help="Path to Inno Setup ISCC.exe")
+    parser.add_argument("--flet", default=None, help="Path to the flet CLI executable")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    build_installer(
-        app_dir=args.app_dir,
+    build_portable(
         out_dir=args.out_dir,
-        iss_path=args.iss,
+        script=args.script,
         icon_source=args.icon,
         pyproject=args.pyproject,
-        build_number=args.build_number,
-        iscc=args.iscc,
+        flet=args.flet,
     )
     return 0
 

@@ -87,6 +87,8 @@ DB = "https://example.firebaseio.com"
         ("0.2.0", "0.1.9"),
         ("beta-1.0.0", "alpha-0.9.9"),
         ("beta-0.2.b", "beta-0.2.9"),
+        ("beta-0.3.0", "beta-0.2.b"),
+        ("beta-0.3.0", "beta-0.2.9"),
         ("beta-0.2.a", "beta-0.2.9"),
         ("beta-0.2.b", "beta-0.2.a"),
     ],
@@ -689,15 +691,20 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_2_b():
+def test_current_release_version_is_beta_0_3_0():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.2.b"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.2.b"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.3.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.3.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
+    assert "beta-0.3.0 -> 0.3.0" in ios_workflow
+    ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
+    assert "CFBundleShortVersionString = 0.3.0" in ios_docs
+    assert "`beta-0.3.0` → `0.3.0`" in ios_docs
+    assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
 
 
-def test_windows_desktop_build_and_release_workflow():
+def test_windows_portable_build_and_release_workflow():
     root = Path(__file__).resolve().parents[1]
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert "[tool.flet.windows]" in pyproject
@@ -706,57 +713,109 @@ def test_windows_desktop_build_and_release_workflow():
     workflow = (root / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
     for snippet in (
         "runs-on: windows-latest",
-        "flet build windows --yes --artifact Aiva --no-rich-output",
-        "tools/package_windows.py",
-        "tools/windows_installer.iss",
-        "aiva-windows.exe",
+        'python -m pip install "flet[all]" pyinstaller',
+        "python tools/package_windows.py --out-dir build/windows-portable",
+        "build/windows-portable/aiva-windows.exe",
+        "--self-test",
         "actions: read",
-        "gh release upload \"$TAG\" build/windows-installer/aiva-windows.exe --clobber",
+        'gh release upload "$TAG" build/windows-portable/aiva-windows.exe --clobber',
         "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs",
+        "WINDOWS_CERTIFICATE_BASE64",
+        "WINDOWS_CERTIFICATE_PASSWORD",
+        "signtool",
+        '"sign", "/fd", "SHA256"',
+        "timestamp.digicert.com",
+        "Get-AuthenticodeSignature",
     ):
         assert snippet in workflow, snippet
+    for forbidden in ("windows-installer", "windows_installer.iss", "flet build windows", "ISCC"):
+        assert forbidden not in workflow, forbidden
+    assert not (root / "tools" / "windows_installer.iss").exists()
 
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
-    assert "releases/latest/download/aiva-windows.exe" in docs
-    assert "beta-0.2.b" in docs
-
-    iss = (root / "tools" / "windows_installer.iss").read_text(encoding="utf-8")
     for snippet in (
-        "OutputBaseFilename=aiva-windows",
-        "PrivilegesRequired=lowest",
-        'Source: "{#AppSource}\\*"',
-        'Filename: "{app}\\Aiva.exe"',
+        "releases/latest/download/aiva-windows.exe",
+        "beta-0.3.0",
+        "портатив",
+        "SmartScreen",
+        "WINDOWS_CERTIFICATE_BASE64",
+        "WINDOWS_CERTIFICATE_PASSWORD",
+        "signtool",
+        "Azure Trusted Signing",
+        "Get-AuthenticodeSignature",
+        "--self-test",
     ):
-        assert snippet in iss, snippet
+        assert snippet in docs, snippet
+    assert "windows_installer.iss" not in docs
+    assert "ISCC" not in docs
 
 
-def test_windows_installer_packaging_helpers():
+def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     import importlib.util
 
-    path = Path(__file__).resolve().parents[1] / "tools" / "package_windows.py"
+    root = Path(__file__).resolve().parents[1]
+    path = root / "tools" / "package_windows.py"
     spec = importlib.util.spec_from_file_location("package_windows", path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
     assert module.numeric_version("beta-0.2.b") == "0.2.11.0"
-    assert module.numeric_version("beta-0.2.9") == "0.2.9.0"
+    assert module.numeric_version("beta-0.3.0") == "0.3.0.0"
+    assert module.numeric_version("beta-0.3.a") == "0.3.10.0"
     assert module.numeric_version("1.2.3") == "1.2.3.0"
     with pytest.raises(ValueError):
         module.numeric_version("not-a-version")
-    assert module.APP_EXE_NAME == "Aiva.exe"
-    assert module.INSTALLER_NAME == "aiva-windows.exe"
+    assert module.APP_NAME == "aiva-windows"
+    assert module.EXE_NAME == "aiva-windows.exe"
+    assert module.MIN_EXE_BYTES > 1_000_000
+
+    out_dir = tmp_path / "out"
+    fake_flet = tmp_path / "flet.exe"
+    fake_flet.write_bytes(b"MZ")
+    calls = []
+
+    def fake_run(cmd, cwd=None, check=None):
+        calls.append((cmd, cwd, check))
+        (out_dir / module.EXE_NAME).write_bytes(b"MZ" + b"\0" * 32)
+
+    monkeypatch.setattr(module, "MIN_EXE_BYTES", 2)
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+    exe = module.build_portable(
+        out_dir=out_dir,
+        script=root / "src" / "main.py",
+        icon_source=root / "src" / "assets" / "icon.png",
+        pyproject=root / "pyproject.toml",
+        flet=str(fake_flet),
+    )
+    assert exe == out_dir.resolve() / module.EXE_NAME
+    assert len(calls) == 1
+    cmd, cwd, check = calls[0]
+    assert cmd[0] == str(fake_flet)
+    assert cmd[1:3] == ["pack", str((root / "src" / "main.py").resolve())]
+    assert "-y" in cmd
+    assert cmd[cmd.index("--name") + 1] == "aiva-windows"
+    assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
+    assert cmd[cmd.index("--product-name") + 1] == "Aiva"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.3.0"
+    assert cmd[cmd.index("--file-version") + 1] == "0.3.0.0"
+    assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
+    assert check is True
+    assert cwd and "aiva-win-icon-" in Path(cwd).name
 
 
-def test_windows_client_uses_windows_installer_for_updates():
+def test_windows_client_uses_portable_exe_for_updates():
     text = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
     for snippet in (
         'WINDOWS_UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-windows.exe"',
         "def is_windows():",
         'update_filename = "aiva_update.exe" if is_win else "aiva_update.apk"',
         "os.startfile(_dl_path)",
-        'done_btn = "Открыть установщик" if is_win else "Открыть APK"',
+        'done_btn = "Запустить" if is_win else "Открыть APK"',
+        "Скачать новую портативную версию для Windows",
+        'if "--self-test" in sys.argv:',
     ):
         assert snippet in text, snippet
+    assert "установщик" not in text.lower()
 
 
 def test_video_helpers_round_trip_and_names():

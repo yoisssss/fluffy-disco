@@ -9,7 +9,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-WEB_APP_URL = "https://levminecraft.github.io/fluffy-disco/"
+SITE_URL = "http://aiva.strangled.net/"
+PAGES_LANDING_URL = "https://levminecraft.github.io/fluffy-disco/site/"
 LATEST = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/"
 
 VOID_TAGS = {
@@ -116,10 +117,12 @@ def test_landing_page_structure_assets_and_metadata():
     assert "Aiva" in root.find("title").text()
 
     canonical = root.find("link", rel="canonical").attrs["href"]
-    assert canonical == "https://levminecraft.github.io/fluffy-disco/site/"
+    assert canonical == SITE_URL
     assert root.find("meta", property="og:url").attrs["content"] == canonical
-    assert root.find("meta", property="og:image").attrs["content"].endswith(
-        "/fluffy-disco/site/assets/blackhole-poster.jpg"
+    # og:image must stay on the direct GitHub Pages asset URL: the custom
+    # domain currently frames the app and returns frameset HTML for paths.
+    assert root.find("meta", property="og:image").attrs["content"] == (
+        PAGES_LANDING_URL + "assets/blackhole-poster.jpg"
     )
 
     # The black hole animation is the fixed hero/background layer.
@@ -128,15 +131,17 @@ def test_landing_page_structure_assets_and_metadata():
     for flag in ("autoplay", "muted", "loop", "playsinline"):
         assert flag in video.attrs, flag
     assert video.attrs.get("poster") == "assets/blackhole-poster.jpg"
-    source = root.find("source")
-    assert source.attrs.get("src") == "assets/blackhole.mp4"
-    assert source.attrs.get("type") == "video/mp4"
+    assert video.attrs.get("preload") == "none"
+    assert video.attrs.get("data-src") == "assets/blackhole.mp4"
+    assert video.attrs.get("data-mobile-src") == "assets/blackhole-mobile.mp4"
 
     paths = {
         "styles.css": None,
         "app.js": None,
-        "assets/blackhole.mp4": 1_000_000,
+        "assets/blackhole.mp4": 700_000,
+        "assets/blackhole-mobile.mp4": 450_000,
         "assets/blackhole-poster.jpg": 10_000,
+        "assets/icon-96.png": 5_000,
         "assets/icon-192.png": None,
         "assets/icon-512.png": None,
         "assets/apple-touch-icon.png": None,
@@ -236,9 +241,13 @@ def test_features_releases_and_footer_match_the_brief():
     by_title = {card.find("h3").text(): card for card in release_cards}
     assert set(by_title) == {"Windows", "iPhone", "Android", "Сайт"}
 
-    assert by_title["Windows"].attrs["href"] == LATEST + "aiva-windows.exe"
-    assert ".exe" in by_title["Windows"].text()
-    assert "SmartScreen" in by_title["Windows"].text()
+    windows = by_title["Windows"]
+    assert windows.attrs["href"] == LATEST + "aiva-windows.exe"
+    assert ".exe" in windows.text()
+    assert "Портатив" in windows.text()
+    assert "без установки" in windows.text()
+    assert "SmartScreen" in windows.text()
+    assert "установщик" not in windows.text().lower()
 
     ios = by_title["iPhone"]
     assert ios.attrs["href"] == LATEST + "aiva-ios.ipa"
@@ -249,11 +258,13 @@ def test_features_releases_and_footer_match_the_brief():
 
     assert by_title["Android"].attrs["href"] == LATEST + "messenger.apk"
     assert ".apk" in by_title["Android"].text()
-    assert by_title["Сайт"].attrs["href"] == WEB_APP_URL
+    assert by_title["Сайт"].attrs["href"] == SITE_URL
     assert "PWA" in by_title["Сайт"].text()
+    assert "aiva.strangled.net" in by_title["Сайт"].text()
 
     all_text = root.text()
-    assert "beta-0.2.b" in all_text
+    assert "beta-0.3.0" in all_text
+    assert "beta-0.2.b" not in all_text
     assert "сделан by yoisss" in all_text
     footer = root.find("footer", cls="footer")
     assert "сделан by yoisss" in footer.text()
@@ -288,7 +299,7 @@ def test_ios_dialog_explains_esign_and_offers_pwa_alternative():
     assert ios_download.attrs["href"] == LATEST + "aiva-ios.ipa"
     assert "btn--ghost" in ios_download.classes
     web_link = node_by_text(actions.find_all("a"), "Открыть веб-версию")
-    assert web_link.attrs["href"] == WEB_APP_URL
+    assert web_link.attrs["href"] == SITE_URL
     assert "btn--light" in web_link.classes
     assert actions not in body.children
     assert "ios-dialog__fine" in body.find("p", cls="ios-dialog__fine").classes
@@ -310,6 +321,10 @@ def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
         "Escape",
         "reveal-ready",
         "IntersectionObserver",
+        "dataset.mobileSrc",
+        "requestIdleCallback",
+        "navigator.connection",
+        "document.visibilityState",
     ):
         assert snippet in script, snippet
 
@@ -331,6 +346,10 @@ def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
         "@media print",
     ):
         assert snippet in css, snippet
+    # The page must not pay for per-frame blur or video colour filters.
+    assert "backdrop-filter" not in css
+    assert "filter: contrast" not in css
+    assert ".space__stars {\n    animation: none;" in css
     assert ".js .reveal" not in css
     assert "no-js" not in (SITE / "index.html").read_text(encoding="utf-8")
 

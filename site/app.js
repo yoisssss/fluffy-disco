@@ -7,27 +7,95 @@
   const dialog = document.getElementById('ios-dialog');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  // Keep the header legible once the page starts scrolling.
+  // Keep the header legible once the page starts scrolling. Throttle to one
+  // style update per animation frame so scrolling stays cheap.
+  let headerFrame = 0;
   const updateHeader = () => {
     if (topbar) topbar.classList.toggle('is-scrolled', window.scrollY > 18);
   };
+  const onScroll = () => {
+    if (headerFrame) return;
+    headerFrame = requestAnimationFrame(() => {
+      headerFrame = 0;
+      updateHeader();
+    });
+  };
   updateHeader();
-  window.addEventListener('scroll', updateHeader, { passive: true });
+  window.addEventListener('scroll', onScroll, { passive: true });
 
-  // The background video is ambient only: pause it for reduced-motion users.
-  const syncVideoPreference = () => {
+  // The background video is decorative: paint the poster first, then start the
+  // clip after load so it does not compete with fonts/CSS or block first input.
+  const mobileVideoSrc = video ? video.dataset.mobileSrc : '';
+  const smallScreen = window.matchMedia('(max-width: 720px)');
+  const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
+  const saveData = Boolean(connection.saveData) || /(^|-)2g$/.test(connection.effectiveType || '');
+  let videoStarted = false;
+  let videoTimer = 0;
+
+  const playVideo = () => {
     if (!video) return;
-    if (reduceMotion.matches) {
-      video.pause();
+    const playing = video.play();
+    if (playing && typeof playing.catch === 'function') playing.catch(() => {});
+  };
+
+  const loadVideo = () => {
+    videoTimer = 0;
+    if (!video || videoStarted || reduceMotion.matches || saveData) return;
+    if (document.visibilityState === 'hidden') return;
+    videoStarted = true;
+    const source = smallScreen.matches && mobileVideoSrc ? mobileVideoSrc : video.dataset.src;
+    if (source) video.src = source;
+    video.load();
+    if (video.readyState >= 2) playVideo();
+    else video.addEventListener('canplay', playVideo, { once: true });
+  };
+
+  const scheduleVideo = () => {
+    if (!video || videoStarted || videoTimer || reduceMotion.matches || saveData) return;
+    if (document.visibilityState === 'hidden') return;
+    if ('requestIdleCallback' in window) {
+      videoTimer = window.requestIdleCallback(loadVideo, { timeout: 600 });
     } else {
-      const playing = video.play();
-      if (playing && typeof playing.catch === 'function') playing.catch(() => {});
+      videoTimer = window.setTimeout(loadVideo, 200);
     }
   };
-  syncVideoPreference();
+
+  const cancelScheduledVideo = () => {
+    if (!videoTimer) return;
+    if ('cancelIdleCallback' in window) window.cancelIdleCallback(videoTimer);
+    else clearTimeout(videoTimer);
+    videoTimer = 0;
+  };
+
+  if (document.readyState === 'complete') scheduleVideo();
+  else window.addEventListener('load', scheduleVideo, { once: true });
+
+  const syncVideoPreference = () => {
+    if (!video) return;
+    if (reduceMotion.matches || saveData) {
+      cancelScheduledVideo();
+      video.pause();
+    } else if (videoStarted) {
+      playVideo();
+    } else {
+      scheduleVideo();
+    }
+  };
   if (typeof reduceMotion.addEventListener === 'function') {
     reduceMotion.addEventListener('change', syncVideoPreference);
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!video) return;
+    if (document.hidden) {
+      video.pause();
+    } else if (!reduceMotion.matches && !saveData) {
+      if (videoStarted) playVideo();
+      else scheduleVideo();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (video) video.pause();
+  });
 
   // iOS release warning dialog.
   const openers = document.querySelectorAll('[data-ios-open]');

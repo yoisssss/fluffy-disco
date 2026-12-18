@@ -1,5 +1,6 @@
 .venv/
 build/
+*.spec
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -12,6 +13,7 @@ ui-debug.log
 # Секреты и ключи подписи — никогда не коммитить
 *.jks
 *.keystore
+*.pfx
 *.b64
 base64_key.txt
 serviceAccount*.json

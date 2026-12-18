@@ -11,7 +11,7 @@ Android-сборка APK остаётся без изменений (`.github/wo
    секреты сертификата workflow не использует.
 2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
 3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
-   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.2.11`) и
+   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.3.0`) и
    `CFBundleVersion`.
 4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
    Release, что и Android APK, под именем `aiva-ios.ipa`.
@@ -53,17 +53,22 @@ workflow их не читает и подпись не выполняет. Пр�
 ### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.2.b` → `0.2.11` (буквенный компонент после цифр считается
-  продолжением версии: `a` → 10, `b` → 11 и т. д.).
+  `beta-0.3.0` → `0.3.0` (буквенный компонент после цифр тоже считается
+  продолжением версии: например, `beta-0.3.a` → `0.3.10`, `a` → 10,
+  `b` → 11 и т. д.).
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase workflow не меняет.
+- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.3.0`
+  в БД выставляется `beta-0.3.0`, чтобы старые клиенты `beta-0.2.9` увидели
+  обновление.
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
   при новой версии показывается сообщение об обновлении.
 
 ## PWA и ярлык сайта на iPhone
 
 `.github/workflows/deploy-web.yml` собирает веб-версию и публикует её на
-GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`.
+GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`. Публичный адрес
+сайта — <http://aiva.strangled.net/> (FreeDNS-фреймсет, который открывает
+веб-версию с GitHub Pages; лендинг на GitHub Pages — `/fluffy-disco/site/`).
 
 После сборки `add_pwa.py`:
 
@@ -80,7 +85,8 @@ GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`.
 
 Как добавить ярлык на iPhone:
 
-1. Открыть `https://levminecraft.github.io/fluffy-disco/` в **Safari**.
+1. Открыть веб-версию в **Safari**: `http://aiva.strangled.net/` (или
+   напрямую `https://levminecraft.github.io/fluffy-disco/`).
 2. Нажать **Поделиться** → **На экран «Домой»**.
 3. Оставить имя **Aiva** и нажать **Добавить**.
 

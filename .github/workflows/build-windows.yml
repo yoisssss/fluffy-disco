@@ -31,6 +31,9 @@ jobs:
     needs: test
     runs-on: windows-latest
     timeout-minutes: 120
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v6
 
@@ -39,53 +42,81 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Flet
+      - name: Install Flet and packaging dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "flet[all]" flet-notifications pillow pyrebase4 cryptography pycryptodome
+          python -m pip install "flet[all]" pyinstaller flet-notifications pillow pyrebase4 cryptography pycryptodome
 
-      - name: Build Windows app
+      - name: Build portable single-file EXE
         shell: pwsh
         run: |
-          flet build windows --yes --artifact Aiva --no-rich-output
+          python tools/package_windows.py --out-dir build/windows-portable
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Windows installer
-        shell: pwsh
-        run: |
-          python tools/package_windows.py `
-            --app-dir build/windows `
-            --out-dir build/windows-installer `
-            --iss tools/windows_installer.iss `
-            --build-number "${{ github.run_number }}"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Verify Windows installer
+      - name: Sign portable EXE (optional)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $app = "build/windows/Aiva.exe"
-          $exe = "build/windows-installer/aiva-windows.exe"
-          if (-not (Test-Path $app)) { throw "App executable not found: $app" }
-          if (-not (Test-Path $exe)) { throw "Installer executable not found: $exe" }
+          if (-not $env:WINDOWS_CERTIFICATE_BASE64) {
+            Write-Host "Skipping signing: WINDOWS_CERTIFICATE_BASE64 secret is not configured."
+            exit 0
+          }
+          $exe = (Resolve-Path "build/windows-portable/aiva-windows.exe").Path
+          $pfx = Join-Path $env:RUNNER_TEMP "aiva-codesign.pfx"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found in Windows SDK" }
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+            $signArgs = @("sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "http://timestamp.digicert.com", "/f", $pfx)
+            if ($env:WINDOWS_CERTIFICATE_PASSWORD) {
+              $signArgs += @("/p", $env:WINDOWS_CERTIFICATE_PASSWORD)
+            }
+            $signArgs += $exe
+            & $signtool.FullName @signArgs
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Verify portable EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "build/windows-portable/aiva-windows.exe"
+          if (-not (Test-Path $exe)) { throw "Portable executable not found: $exe" }
           $item = Get-Item $exe
-          if ($item.Length -lt 1000000) { throw "Installer is unexpectedly small: $($item.Length) bytes" }
+          if ($item.Length -lt 10000000) { throw "Portable executable is unexpectedly small: $($item.Length) bytes" }
           $bytes = [System.IO.File]::ReadAllBytes($item.FullName)[0..1]
-          if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "Installer is not a Windows PE executable" }
-          $installDir = Join-Path $env:RUNNER_TEMP "aiva-install-check"
-          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
-          $proc = Start-Process -FilePath $item.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -PassThru -Wait
-          if ($proc.ExitCode -ne 0) { throw "Installer smoke test failed with exit code $($proc.ExitCode)" }
-          $installed = Join-Path $installDir "Aiva.exe"
-          if (-not (Test-Path $installed)) { throw "Installed app executable not found: $installed" }
-          Write-Host "Windows installer verified: $exe ($($item.Length) bytes), installed=$installed"
+          if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "Portable executable is not a Windows PE file" }
+          $versionLine = Select-String -Path pyproject.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (-not $versionLine) { throw "version not found in pyproject.toml" }
+          $expected = $versionLine.Matches[0].Groups[1].Value
+          $vi = $item.VersionInfo
+          if ($vi.ProductName -ne "Aiva") { throw "Unexpected ProductName: $($vi.ProductName)" }
+          if ($vi.ProductVersion -ne $expected) { throw "Unexpected ProductVersion: $($vi.ProductVersion) (expected $expected)" }
+          Write-Host "Portable EXE metadata OK: product=$($vi.ProductName), version=$($vi.ProductVersion), file=$($vi.FileVersion), size=$($item.Length)"
+          if ($env.WINDOWS_CERTIFICATE_BASE64) {
+            $sig = Get-AuthenticodeSignature $item.FullName
+            if ($sig.Status -ne "Valid") { throw "Signature verification failed: $($sig.Status) $($sig.StatusMessage)" }
+            Write-Host "Signature OK: $($sig.SignerCertificate.Subject) ($($sig.Status))"
+          } else {
+            Write-Host "No code-signing certificate secrets configured: EXE is unsigned; SmartScreen may warn."
+          }
+          $selfTest = Start-Process -FilePath $item.FullName -ArgumentList "--self-test" -PassThru
+          if (-not $selfTest.WaitForExit(180000)) {
+            try { $selfTest.Kill() } catch {}
+            throw "Portable EXE self-test timed out"
+          }
+          if ($selfTest.ExitCode -ne 0) { throw "Portable EXE self-test failed with exit code $($selfTest.ExitCode)" }
+          Write-Host "Portable EXE self-test passed (starts directly without installation)"
 
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v4
         with:
           name: aiva-windows-exe
-          path: build/windows-installer/aiva-windows.exe
+          path: build/windows-portable/aiva-windows.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -100,9 +131,9 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          test -s build/windows-installer/aiva-windows.exe
-          ls -lh build/windows-installer/aiva-windows.exe
-          echo "Windows installer build run $RUN_NUMBER, commit $COMMIT_SHA, unsigned EXE — SmartScreen may warn on first launch"
+          test -s build/windows-portable/aiva-windows.exe
+          ls -lh build/windows-portable/aiva-windows.exe
+          echo "Windows portable EXE build run $RUN_NUMBER, commit $COMMIT_SHA (single file, no installer)"
 
           # Ждём появления запуска Android-сборки для этого же коммита.
           ANDROID_RUN_NUMBER=""
@@ -135,5 +166,5 @@ jobs:
             echo "Release $TAG was not created" >&2
             exit 1
           fi
-          gh release upload "$TAG" build/windows-installer/aiva-windows.exe --clobber
+          gh release upload "$TAG" build/windows-portable/aiva-windows.exe --clobber
           echo "EXE attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
