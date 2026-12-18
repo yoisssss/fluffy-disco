@@ -54,6 +54,11 @@ jobs:
       - name: Add PWA metadata
         run: python3 add_pwa.py
 
+      - name: Add landing page
+        run: |
+          mkdir -p build/web/site
+          cp -R site/. build/web/site/
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

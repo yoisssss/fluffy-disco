@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#020203">
+  <meta name="color-scheme" content="dark">
+  <title>Aiva Messenger — на связи сквозь космос</title>
+  <meta name="description" content="Aiva — лёгкий мессенджер с личными и общими чатами, фото, видео, файлами и стикерами. Скачать для Windows, Android, iPhone или открыть веб-версию.">
+  <meta property="og:title" content="Aiva Messenger">
+  <meta property="og:description" content="Тихий космос для твоих разговоров. Windows, Android, iPhone и веб-версия.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://levminecraft.github.io/fluffy-disco/site/">
+  <meta property="og:image" content="https://levminecraft.github.io/fluffy-disco/site/assets/blackhole-poster.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://levminecraft.github.io/fluffy-disco/site/">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Перейти к содержанию</a>
+
+  <div class="space" aria-hidden="true">
+    <video class="space__video" id="space-video" autoplay muted loop playsinline preload="auto" poster="assets/blackhole-poster.jpg" tabindex="-1">
+      <source src="assets/blackhole.mp4" type="video/mp4">
+    </video>
+    <div class="space__stars"></div>
+    <div class="space__overlay"></div>
+  </div>
+
+  <header class="topbar" id="topbar">
+    <a class="brand" href="#top" aria-label="Aiva Messenger — наверх">
+      <img class="brand__icon" src="assets/icon-192.png" width="36" height="36" alt="">
+      <span class="brand__text">Aiva <span>Messenger</span></span>
+    </a>
+    <nav class="nav" aria-label="Основная навигация">
+      <a href="#features">Возможности</a>
+      <a href="#releases">Релизы</a>
+    </nav>
+    <a class="btn btn--light btn--small" href="#releases">Скачать</a>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero__glow" aria-hidden="true"></div>
+      <p class="eyebrow hero__eyebrow reveal">
+        <span class="pulse-dot" aria-hidden="true"></span>
+        beta-0.2.b · уже в релизах
+      </p>
+      <h1 class="hero__title reveal" id="hero-title">Aiva</h1>
+      <p class="hero__lead reveal">
+        Тихий космос для твоих разговоров. Личные и общие чаты, фото, видео,
+        файлы и стикеры — всё в одном лёгком мессенджере.
+      </p>
+      <div class="hero__actions reveal">
+        <a class="btn btn--light" href="#releases">
+          Скачать
+          <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="btn btn--ghost" href="#features">Что внутри</a>
+      </div>
+      <p class="hero__meta reveal">Windows · Android · iPhone · Web — одна версия для всех</p>
+      <a class="scroll-cue" href="#features" aria-label="Прокрутить к возможностям">
+        <span aria-hidden="true"></span>
+      </a>
+    </section>
+
+    <section class="section features" id="features" aria-labelledby="features-title">
+      <div class="section__head reveal">
+        <p class="eyebrow">Возможности</p>
+        <h2 id="features-title">Всё для разговора.<br>Ничего лишнего.</h2>
+        <p class="section__lead">Aiva не пытается быть чем-то большим, чем удобный мессенджер. Только связь, медиа и приятные детали.</p>
+      </div>
+
+      <div class="features__grid">
+        <article class="feature-card reveal">
+          <div class="feature-card__top">
+            <span class="feature-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5A2.5 2.5 0 0 1 7 4h10a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 17 16H9.8L5 19.4V16H7a2.5 2.5 0 0 1-2.5-2.5v-7Z"/><path d="M8.5 8.7h7M8.5 11.7h4.5"/></svg>
+            </span>
+            <span class="feature-card__num" aria-hidden="true">01</span>
+          </div>
+          <h3>Личные и общие чаты</h3>
+          <p>Сообщения приходят в реальном времени через Firebase. Можно болтать один на один или в общем чате.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-card__top">
+            <span class="feature-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m4.5 17 4.3-4.2a1.5 1.5 0 0 1 2.1 0l2.2 2.2 1.7-1.7a1.5 1.5 0 0 1 2.1 0l2.6 2.7"/></svg>
+            </span>
+            <span class="feature-card__num" aria-hidden="true">02</span>
+          </div>
+          <h3>Фото, видео и файлы</h3>
+          <p>Отправляйте любимые кадры, короткие видео и документы прямо в переписке — с превью и скачиванием.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-card__top">
+            <span class="feature-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2ZM5.5 15.5l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6.6-1.6Z"/></svg>
+            </span>
+            <span class="feature-card__num" aria-hidden="true">03</span>
+          </div>
+          <h3>Стикеры и реакции</h3>
+          <p>Отвечайте эмодзи-реакциями и разбавляйте диалог котами-стикерами, когда слов не хватает.</p>
+        </article>
+
+        <article class="feature-card reveal">
+          <div class="feature-card__top">
+            <span class="feature-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9.5a6 6 0 0 0-12 0c0 5-2 5-2 6.5h16c0-1.5-2-1.5-2-6.5Z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>
+            </span>
+            <span class="feature-card__num" aria-hidden="true">04</span>
+          </div>
+          <h3>Уведомления и присутствие</h3>
+          <p>Видно, кто сейчас онлайн. Новые сообщения не проходят мимо — приходят push-уведомления и счётчики непрочитанного.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section releases" id="releases" aria-labelledby="releases-title">
+      <div class="section__head reveal">
+        <p class="eyebrow">Релизы</p>
+        <h2 id="releases-title">Выбери свою платформу</h2>
+        <p class="section__lead">Сейчас актуальна версия <strong>beta-0.2.b</strong>. Кнопки ведут к файлам последнего релиза на GitHub.</p>
+      </div>
+
+      <div class="releases__grid">
+        <a class="release-card reveal" href="https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-windows.exe" rel="noopener">
+          <div class="release-card__top">
+            <span class="release-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.2 10.6 4v7.1H3V5.2Zm8.6-1.3L21 2.5v8.6h-9.4V3.9ZM3 12.2h7.6v7.1L3 18.7v-6.5Zm8.6 0H21v8.6l-9.4-1.3v-7.3Z"/></svg>
+            </span>
+            <span class="release-card__file">.exe</span>
+          </div>
+          <h3>Windows</h3>
+          <p class="release-card__desc">Установщик для Windows 10/11 x64. Без подписи — SmartScreen может предупредить.</p>
+          <span class="release-card__action">Скачать установщик
+            <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </a>
+
+        <a class="release-card release-card--ios reveal" href="https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-ios.ipa" data-ios-open aria-haspopup="dialog" aria-controls="ios-dialog" rel="noopener">
+          <div class="release-card__top">
+            <span class="release-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.5 5.2h3M11 18.2h2"/></svg>
+            </span>
+            <span class="release-card__file">.ipa</span>
+          </div>
+          <h3>iPhone</h3>
+          <p class="release-card__desc">Файл нужно подписать самостоятельно через ESign (e-sign). Мы покажем, как это сделать, и подскажем более простой путь.</p>
+          <span class="release-card__action">Скачать .ipa
+            <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </a>
+
+        <a class="release-card reveal" href="https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/messenger.apk" rel="noopener">
+          <div class="release-card__top">
+            <span class="release-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.2a5 5 0 0 1 10 0v7.3a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 16.5V9.2Z"/><path d="m7.8 5.2-1-1.7m9.4 1.7 1-1.7M9 9.5h.01M15 9.5h.01M9.5 13h5"/></svg>
+            </span>
+            <span class="release-card__file">.apk</span>
+          </div>
+          <h3>Android</h3>
+          <p class="release-card__desc">APK-файл для установки на Android. Скачайте, откройте и разрешите установку из этого источника.</p>
+          <span class="release-card__action">Скачать APK
+            <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </a>
+      </div>
+
+      <div class="releases__web reveal">
+        <a class="release-card release-card--web" href="https://levminecraft.github.io/fluffy-disco/" rel="noopener">
+          <div class="release-card__top">
+            <span class="release-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z"/></svg>
+            </span>
+            <span class="release-card__file">PWA</span>
+          </div>
+          <h3>Сайт</h3>
+          <p class="release-card__desc">Веб-версия Aiva. На iPhone её можно добавить на экран «Домой» и пользоваться как приложением.</p>
+          <span class="release-card__action">Открыть сайт
+            <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7m0 0H8m9 0v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+        </a>
+      </div>
+
+      <p class="releases__note reveal">
+        Ссылки всегда ведут на последний релиз.
+        <a href="https://github.com/LevMinecraft/fluffy-disco/releases" target="_blank" rel="noopener">Все релизы на GitHub <span aria-hidden="true">↗</span></a>
+      </p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__inner">
+      <span>Aiva Messenger · beta-0.2.b</span>
+      <span class="footer__made">сделан by yoisss
+        <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3S4.2 15.6 2.5 10.6C1.3 7 3.7 3.8 7.2 3.8c2 0 3.7 1.1 4.8 2.7 1.1-1.6 2.8-2.7 4.8-2.7 3.5 0 5.9 3.2 4.7 6.8-1.7 5-9.5 9.7-9.5 9.7Z" fill="currentColor"/></svg>
+      </span>
+    </div>
+  </footer>
+
+  <dialog class="ios-dialog" id="ios-dialog" aria-labelledby="ios-dialog-title">
+    <div class="ios-dialog__inner">
+      <button class="ios-dialog__close" type="button" data-ios-close aria-label="Закрыть предупреждение">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+
+      <div class="ios-dialog__body">
+        <p class="eyebrow ios-dialog__eyebrow">iPhone · .ipa</p>
+        <h2 id="ios-dialog-title">Прежде чем скачивать .ipa</h2>
+        <p class="ios-dialog__lead">Для iPhone мы отдаём стандартный неподписанный файл <code>aiva-ios.ipa</code>. iOS не устанавливает такие файлы в один клик — его нужно подписать самостоятельно.</p>
+
+        <div class="ios-dialog__steps">
+          <div class="ios-note">
+            <span class="ios-note__num" aria-hidden="true">01</span>
+            <div>
+              <h3>Подпись через ESign (e-sign)</h3>
+              <p>Скачайте <code>.ipa</code> и подпишите его через ESign или другой сервис подписи IPA. Обычно для этого нужен Apple ID или сертификат с профилем подписи.</p>
+            </div>
+          </div>
+          <div class="ios-note">
+            <span class="ios-note__num" aria-hidden="true">02</span>
+            <div>
+              <h3>Подпись действует ограниченное время</h3>
+              <p>Бесплатная подпись обычно живёт недолго. Когда срок закончится, приложение перестанет открываться — файл придётся подписать заново.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="ios-dialog__web">
+          <span class="ios-dialog__pill">Проще, если не хочется разбираться</span>
+          <h3>Добавьте сайт как приложение</h3>
+          <p>Откройте веб-версию Aiva в <strong>Safari</strong>, нажмите <strong>«Поделиться» → «На экран „Домой“»</strong>. На главном экране появится значок Aiva, и сайт будет открываться как обычное приложение — без ESign, сертификатов и повторной подписи. Нужен только интернет.</p>
+        </div>
+        <p class="ios-dialog__fine">Веб-версия откроется в новой вкладке. Добавить её на экран «Домой» можно в Safari.</p>
+      </div>
+
+      <div class="ios-dialog__actions">
+        <a class="btn btn--light" href="https://levminecraft.github.io/fluffy-disco/" target="_blank" rel="noopener">Открыть веб-версию</a>
+        <a class="btn btn--ghost" href="https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-ios.ipa" rel="noopener">Скачать .ipa</a>
+        <button class="btn btn--text" type="button" data-ios-close>Понятно</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
