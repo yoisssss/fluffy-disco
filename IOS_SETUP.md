@@ -11,7 +11,7 @@ Android-сборка APK остаётся без изменений (`.github/wo
    секреты сертификата workflow не использует.
 2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
 3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
-   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.2.7`) и
+   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.2.8`) и
    `CFBundleVersion`.
 4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
    Release, что и Android APK, под именем `aiva-ios.ipa`.
@@ -53,9 +53,9 @@ workflow их не читает и подпись не выполняет. Пр�
 ### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.2.7` → `0.2.7`.
+  `beta-0.2.8` → `0.2.8`.
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase не меняется (`beta-0.2.6`).
+- `/settings/version` в Firebase workflow не меняет.
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
   при новой версии показывается сообщение об обновлении.
 

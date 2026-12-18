@@ -68,6 +68,9 @@
         "image": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300000 && newData.val().matches(/^data:image\\/(jpeg|jpg|png|webp|gif|bmp);base64,[A-Za-z0-9+\\/=]+$/))"
         },
+        "sticker": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64 && newData.val().matches(/^[a-z0-9_\\-]+$/))"
+        },
         "reply_to": {
           ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"
         },
@@ -91,6 +94,9 @@
             ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 4000 && newData.child('user').isString() && newData.child('timestamp').isString()) || (!newData.exists() && data.child('uid').val() === auth.uid))",
             "image": {
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300000 && newData.val().matches(/^data:image\\/(jpeg|jpg|png|webp|gif|bmp);base64,[A-Za-z0-9+\\/=]+$/))"
+            },
+            "sticker": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64 && newData.val().matches(/^[a-z0-9_\\-]+$/))"
             },
             "reply_to": {
               ".validate": "newData.hasChildren(['id', 'user', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 200 && newData.child('user').isString() && newData.child('user').val().length <= 60 && newData.child('text').isString() && newData.child('text').val().length > 0 && newData.child('text').val().length <= 200"

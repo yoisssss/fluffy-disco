@@ -2,6 +2,7 @@
 import base64
 import datetime
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from aiva_core import (  # noqa: E402
     IMAGE_TEXT_FALLBACK,
     PRESENCE_TTL_MS,
     REACTION_EMOJIS,
+    STICKERS,
+    STICKER_TEXT_FALLBACK,
     admin_session_payload,
     dm_chat_key,
     format_message_time,
@@ -31,6 +34,7 @@ from aiva_core import (  # noqa: E402
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
+    normalize_sticker_id,
     new_incoming_messages,
     notification_text,
     other_uid,
@@ -442,6 +446,46 @@ def test_message_text_for_send_uses_caption_or_photo_fallback():
     assert message_text_for_send("", None) == ""
     assert message_text_for_send("", "data:image/jpeg;base64,!!!") == ""
     assert message_text_for_send(None, image) == IMAGE_TEXT_FALLBACK
+
+
+def test_message_text_for_send_with_sticker():
+    assert STICKER_TEXT_FALLBACK == "Стикер"
+    assert message_text_for_send("", None, "cat_hello") == "Стикер"
+    assert message_text_for_send("  Привет!  ", None, "cat_hello") == "Привет!"
+    assert message_text_for_send("", None, "unknown") == ""
+    assert message_text_for_send("", None, None) == ""
+
+
+def test_normalize_sticker_id_accepts_only_known_stickers():
+    assert normalize_sticker_id("cat_hello") == "cat_hello"
+    assert normalize_sticker_id(" cat_love ") == "cat_love"
+    assert normalize_sticker_id("CAT_HELLO") is None
+    assert normalize_sticker_id("unknown") is None
+    assert normalize_sticker_id("../icon") is None
+    assert normalize_sticker_id(None) is None
+    assert normalize_sticker_id(123) is None
+    assert normalize_sticker_id(["cat_hello"]) is None
+
+
+def test_sticker_catalog_assets_exist():
+    from PIL import Image
+
+    root = Path(__file__).resolve().parents[1] / "src" / "assets"
+    assert len(STICKERS) == 12
+    for sticker_id, meta in STICKERS.items():
+        assert sticker_id.isascii()
+        assert meta["label"]
+        asset = root / meta["asset"]
+        assert asset.is_file(), asset
+        with Image.open(asset) as image:
+            assert image.size == (256, 256)
+
+
+def test_database_rules_validate_sticker_field():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    assert ".validate" in rules["messages"]["$msgId"]["sticker"]
+    assert ".validate" in rules["dms"]["$chatKey"]["messages"]["$msgId"]["sticker"]
 
 
 def test_notification_text_with_image_caption_and_fallback():

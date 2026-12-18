@@ -15,6 +15,8 @@ from aiva_core import (
     IMAGE_TEXT_FALLBACK,
     PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
+    STICKERS,
+    STICKER_TEXT_FALLBACK,
     admin_session_payload,
     dm_chat_key,
     format_message_time,
@@ -32,6 +34,7 @@ from aiva_core import (
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
+    normalize_sticker_id,
     notification_text,
     parse_messages,
     parse_verified_uids,
@@ -1052,7 +1055,13 @@ def main(page: ft.Page):
                     compression_quality=80,
                 ),
             )
+            sticker_button = ft.IconButton(
+                icon=ft.Icons.EMOJI_EMOTIONS_OUTLINED,
+                tooltip="Стикеры",
+                on_click=lambda e: open_sticker_picker(e),
+            )
             pending_image = None
+            pending_sticker = None
             image_preview_image = ft.Image(
                 src="",
                 width=64,
@@ -1071,6 +1080,27 @@ def main(page: ft.Page):
                         icon_size=16,
                         tooltip="Убрать изображение",
                         on_click=lambda e: clear_pending_image(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
+            sticker_preview_image = ft.Image(
+                src="",
+                width=64,
+                height=64,
+                fit=ft.BoxFit.CONTAIN,
+            )
+            sticker_preview_text = ft.Text("", size=12)
+            sticker_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    sticker_preview_image,
+                    ft.Container(content=sticker_preview_text, expand=True),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Убрать стикер",
+                        on_click=lambda e: clear_pending_sticker(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 padding=ft.Padding.symmetric(horizontal=8, vertical=4),
@@ -1138,6 +1168,70 @@ def main(page: ft.Page):
                 _reset_pending_image()
                 page.update()
 
+            def _reset_pending_sticker():
+                nonlocal pending_sticker
+                pending_sticker = None
+                sticker_preview.visible = False
+                sticker_preview_image.src = ""
+                sticker_preview_text.value = ""
+
+            def clear_pending_sticker(e=None):
+                _reset_pending_sticker()
+                page.update()
+
+            def pick_sticker(sticker_id):
+                nonlocal pending_sticker
+                sticker = STICKERS.get(sticker_id)
+                if not sticker:
+                    return
+                _reset_pending_image()
+                pending_sticker = sticker_id
+                sticker_preview_image.src = sticker["asset"]
+                sticker_preview_text.value = f"Стикер: {sticker['label']}"
+                sticker_preview.visible = True
+                sticker_dialog.open = False
+                page.update()
+
+            def close_sticker_picker(e=None):
+                sticker_dialog.open = False
+                page.update()
+
+            def open_sticker_picker(e=None):
+                sticker_dialog.open = True
+                page.update()
+
+            sticker_cells = [
+                ft.Container(
+                    content=ft.Column([
+                        ft.Image(
+                            src=meta["asset"],
+                            width=64,
+                            height=64,
+                            fit=ft.BoxFit.CONTAIN,
+                            semantics_label=meta["label"],
+                        ),
+                        ft.Text(meta["label"], size=11, no_wrap=True),
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2, tight=True),
+                    width=78,
+                    padding=4,
+                    border_radius=12,
+                    ink=True,
+                    on_click=lambda e, sticker_id=sid: pick_sticker(sticker_id),
+                )
+                for sid, meta in STICKERS.items()
+            ]
+            sticker_dialog = ft.AlertDialog(
+                title=ft.Text("Стикеры"),
+                content=ft.Column(
+                    [ft.Row(sticker_cells[i:i + 4], spacing=8, alignment=ft.MainAxisAlignment.CENTER)
+                     for i in range(0, len(sticker_cells), 4)],
+                    spacing=8,
+                    tight=True,
+                ),
+                actions=[ft.TextButton("Закрыть", on_click=close_sticker_picker)],
+            )
+            page.overlay.append(sticker_dialog)
+
             async def on_image_picked(e):
                 nonlocal pending_image
                 files = getattr(e, "files", None) or []
@@ -1158,6 +1252,7 @@ def main(page: ft.Page):
                     return
                 if not chat_id or active_chat_id != chat_id:
                     return
+                _reset_pending_sticker()
                 pending_image = data_url
                 image_preview_image.src = data_url
                 image_preview_text.value = f"Изображение готово к отправке (~{max(1, len(data_url) // 1024)} КБ)"
@@ -1250,8 +1345,23 @@ def main(page: ft.Page):
                         border_radius=10,
                         error_content=ft.Text("Не удалось показать изображение", size=12, color=txt_color),
                     ))
+                sticker_id = normalize_sticker_id(data.get('sticker'))
+                if sticker_id:
+                    sticker = STICKERS[sticker_id]
+                    content_controls.append(ft.Image(
+                        src=sticker["asset"],
+                        width=160,
+                        height=160,
+                        fit=ft.BoxFit.CONTAIN,
+                        semantics_label=sticker["label"],
+                        error_content=ft.Text("Не удалось показать стикер", size=12, color=txt_color),
+                    ))
                 text_value = str(data.get('text') or '')
-                if text_value and not (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK):
+                hide_fallback = (
+                    (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK)
+                    or (sticker_id and text_value.strip() == STICKER_TEXT_FALLBACK)
+                )
+                if text_value and not hide_fallback:
                     content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
                 content_controls.append(ft.Row([
                     ft.Text(time_str, size=10, color=txt_color, opacity=0.8),
@@ -1361,6 +1471,7 @@ def main(page: ft.Page):
                 reply_text.value = ""
                 reply_bar.visible = False
                 _reset_pending_image()
+                _reset_pending_sticker()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -1406,6 +1517,7 @@ def main(page: ft.Page):
                                 (users_map.get(m.get('uid')) or {}).get('display_name'),
                                 m.get('text'), m.get('timestamp'),
                                 normalize_image_data_url(m.get('image')),
+                                normalize_sticker_id(m.get('sticker')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -1433,12 +1545,14 @@ def main(page: ft.Page):
             send_in_flight = False
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image
+                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker
                 now = datetime.datetime.now().timestamp()
                 if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
                 text_value = (new_message.value or "").strip()
                 image_to_send = pending_image
-                if not message_text_for_send(text_value, image_to_send): return
+                sticker_to_send = pending_sticker
+                text_to_send = message_text_for_send(text_value, image_to_send, sticker_to_send)
+                if not text_to_send: return
                 send_next_allowed = now + SEND_COOLDOWN
                 send_in_flight = True
                 if await maintenance_kick():
@@ -1449,11 +1563,13 @@ def main(page: ft.Page):
                         "user": current_name,
                         "uid": current_uid,
                         "email": current_email,
-                        "text": message_text_for_send(text_value, image_to_send),
+                        "text": text_to_send,
                         "timestamp": utc_now_iso(),
                     }
                     if image_to_send:
                         data["image"] = image_to_send
+                    if sticker_to_send:
+                        data["sticker"] = sticker_to_send
                     if reply_target:
                         data["reply_to"] = dict(reply_target)
                     await post_req(f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
@@ -1463,6 +1579,8 @@ def main(page: ft.Page):
                     reply_bar.visible = False
                     if pending_image == image_to_send:
                         _reset_pending_image()
+                    if pending_sticker == sticker_to_send:
+                        _reset_pending_sticker()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
                     page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
@@ -1805,7 +1923,7 @@ def main(page: ft.Page):
             chat_view = ft.Column([
                 ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, image_preview, ft.Row([attach_button, new_message, send_button])], spacing=4, tight=True), padding=10)
+                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, ft.Row([attach_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
             ], expand=True)
             chat_area.content = chat_view
 

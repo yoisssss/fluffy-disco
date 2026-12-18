@@ -165,6 +165,23 @@ IMAGE_DATA_URL_RE = re.compile(
     r"^data:image/(?:jpeg|jpg|png|webp|gif|bmp);base64,([A-Za-z0-9+/]+={0,2})$"
 )
 
+# Встроенные стикеры: в сообщении храним только id, а картинка лежит в assets.
+STICKER_TEXT_FALLBACK = "Стикер"
+STICKERS: dict[str, dict[str, str]] = {
+    "cat_hello": {"label": "Привет", "asset": "stickers/cat_hello.png"},
+    "cat_love": {"label": "Любовь", "asset": "stickers/cat_love.png"},
+    "cat_laugh": {"label": "Смех", "asset": "stickers/cat_laugh.png"},
+    "cat_wow": {"label": "Вау", "asset": "stickers/cat_wow.png"},
+    "cat_sad": {"label": "Грусть", "asset": "stickers/cat_sad.png"},
+    "cat_angry": {"label": "Злость", "asset": "stickers/cat_angry.png"},
+    "cat_ok": {"label": "Ок", "asset": "stickers/cat_ok.png"},
+    "cat_thanks": {"label": "Спасибо", "asset": "stickers/cat_thanks.png"},
+    "cat_sleep": {"label": "Сплю", "asset": "stickers/cat_sleep.png"},
+    "cat_party": {"label": "Ура", "asset": "stickers/cat_party.png"},
+    "cat_think": {"label": "Думаю", "asset": "stickers/cat_think.png"},
+    "cat_bye": {"label": "Пока", "asset": "stickers/cat_bye.png"},
+}
+
 PRESENCE_TTL_MS = 45_000
 PRESENCE_HEARTBEAT_SECONDS = 15
 
@@ -308,11 +325,21 @@ def make_image_data_url(
     raise ValueError("Не удалось сжать изображение до допустимого размера. Выберите фото поменьше.")
 
 
-def message_text_for_send(text: Any, image: Any = None) -> str:
-    """Текст сообщения: подпись пользователя или «Фото» для картинки без подписи."""
+def normalize_sticker_id(raw: Any) -> str | None:
+    """Возвращает id встроенного стикера или ``None`` для неизвестного значения."""
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    return value if value in STICKERS else None
+
+
+def message_text_for_send(text: Any, image: Any = None, sticker: Any = None) -> str:
+    """Текст сообщения: подпись пользователя, «Фото» или «Стикер» без подписи."""
     value = str(text or "").strip()
     if value:
         return value
+    if normalize_sticker_id(sticker):
+        return STICKER_TEXT_FALLBACK
     return IMAGE_TEXT_FALLBACK if normalize_image_data_url(image) else ""
 
 
