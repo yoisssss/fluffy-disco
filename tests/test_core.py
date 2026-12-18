@@ -17,6 +17,7 @@ from aiva_core import (  # noqa: E402
     REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
+    format_message_time,
     is_presence_online,
     is_temp_email,
     is_valid_email,
@@ -217,6 +218,34 @@ def test_utc_now_iso_has_utc_offset():
     parsed = datetime.datetime.fromisoformat(value)
     assert parsed.tzinfo is not None
     assert parsed.utcoffset() == datetime.timedelta(0)
+
+
+@pytest.mark.parametrize(
+    "raw, offset_hours, expected",
+    [
+        ("2026-01-01T00:00:00+00:00", 3, "03:00"),
+        ("2026-01-01T00:00:00+00:00", -5, "19:00"),
+        ("2026-01-01T00:00:00+00:00", 0, "00:00"),
+        ("2026-01-01T00:00:00Z", 3, "03:00"),
+        ("2026-01-01T00:00:00", 3, "03:00"),
+        ("2026-01-01T03:00:00+03:00", 0, "00:00"),
+        ("2026-01-01T03:00:00+03:00", 3, "03:00"),
+    ],
+)
+def test_format_message_time_converts_to_local_timezone(raw, offset_hours, expected):
+    tz = datetime.timezone(datetime.timedelta(hours=offset_hours))
+    assert format_message_time(raw, tz=tz) == expected
+
+
+@pytest.mark.parametrize("raw", ["", None, "not-a-date", "2026-13-99T99:99:99+00:00"])
+def test_format_message_time_handles_invalid_values(raw):
+    assert format_message_time(raw) == ""
+
+
+def test_format_message_time_uses_device_timezone_by_default():
+    raw = "2026-01-01T12:34:00+00:00"
+    expected = datetime.datetime.fromisoformat(raw).astimezone().strftime("%H:%M")
+    assert format_message_time(raw) == expected
 
 
 def test_email_normalization_and_temp_domains():

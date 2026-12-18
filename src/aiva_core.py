@@ -117,6 +117,31 @@ def utc_now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+def format_message_time(value: Any, tz: datetime.tzinfo | None = None) -> str:
+    """Время сообщения в локальном часовом поясе устройства (``ЧЧ:ММ``).
+
+    В RTDB время хранится в UTC, поэтому каждый клиент переводит его в свой
+    часовой пояс. Строки без таймзоны считаются UTC; некорректные значения
+    возвращают пустую строку и не ломают отрисовку сообщения.
+    """
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if raw.endswith(("Z", "z")):
+        raw = raw[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return ""
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    try:
+        local = parsed.astimezone(tz) if tz is not None else parsed.astimezone()
+    except (OverflowError, OSError, ValueError):
+        return ""
+    return local.strftime("%H:%M")
+
+
 REACTION_EMOJIS = {
     "like": "👍",
     "heart": "❤️",

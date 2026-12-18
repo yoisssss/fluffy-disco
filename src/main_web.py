@@ -17,6 +17,7 @@ from aiva_core import (
     REACTION_EMOJIS,
     admin_session_payload,
     dm_chat_key,
+    format_message_time,
     is_presence_online,
     is_temp_email,
     is_valid_email,
@@ -1217,8 +1218,7 @@ def main(page: ft.Page):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
                 is_own = (data.get('uid') == current_uid)
-                try: time_str = datetime.datetime.fromisoformat(data.get('timestamp', '')).strftime("%H:%M")
-                except: time_str = ""
+                time_str = format_message_time(data.get('timestamp'))
                 bg, txt_color, border = ("#FFA500", "black", None) if is_own else ("#1C2541", "white", ft.Border.all(1, "#FFA500")) if page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8", "white", None) if is_own else ("white", "black", ft.Border.all(1, "#9F7AEA"))
                 nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
                 if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
