@@ -17,6 +17,9 @@ product = "Aiva"
 path = "src"
 module = "main"
 
+[tool.flet.windows]
+artifact = "Aiva"
+
 [tool.flet.android]
 bundle_id = "com.yoisss.messenger"
 adaptive_icon_background = "#000000"

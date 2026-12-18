@@ -1,0 +1,139 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write # публикация EXE в GitHub Release
+  actions: read # поиск Android-сборки для того же коммита
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dev dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Compile check
+        run: python -m compileall -q src
+      - name: Lint
+        run: ruff check src tests
+      - name: Unit tests
+        run: pytest -q
+
+  build:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Flet
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "flet[all]" flet-notifications pillow pyrebase4 cryptography pycryptodome
+
+      - name: Build Windows app
+        shell: pwsh
+        run: |
+          flet build windows --yes --artifact Aiva --no-rich-output
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          python tools/package_windows.py `
+            --app-dir build/windows `
+            --out-dir build/windows-installer `
+            --iss tools/windows_installer.iss `
+            --build-number "${{ github.run_number }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Windows installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = "build/windows/Aiva.exe"
+          $exe = "build/windows-installer/aiva-windows.exe"
+          if (-not (Test-Path $app)) { throw "App executable not found: $app" }
+          if (-not (Test-Path $exe)) { throw "Installer executable not found: $exe" }
+          $item = Get-Item $exe
+          if ($item.Length -lt 1000000) { throw "Installer is unexpectedly small: $($item.Length) bytes" }
+          $bytes = [System.IO.File]::ReadAllBytes($item.FullName)[0..1]
+          if ($bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) { throw "Installer is not a Windows PE executable" }
+          $installDir = Join-Path $env:RUNNER_TEMP "aiva-install-check"
+          if (Test-Path $installDir) { Remove-Item -Recurse -Force $installDir }
+          $proc = Start-Process -FilePath $item.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw "Installer smoke test failed with exit code $($proc.ExitCode)" }
+          $installed = Join-Path $installDir "Aiva.exe"
+          if (-not (Test-Path $installed)) { throw "Installed app executable not found: $installed" }
+          Write-Host "Windows installer verified: $exe ($($item.Length) bytes), installed=$installed"
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aiva-windows-exe
+          path: build/windows-installer/aiva-windows.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      # Кладём EXE в тот же релиз, что и APK/IPA. Тег релиза — v<номер запуска
+      # Android-сборки>; номер находим через Actions API по SHA коммита.
+      - name: Attach EXE to APK release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test -s build/windows-installer/aiva-windows.exe
+          ls -lh build/windows-installer/aiva-windows.exe
+          echo "Windows installer build run $RUN_NUMBER, commit $COMMIT_SHA, unsigned EXE — SmartScreen may warn on first launch"
+
+          # Ждём появления запуска Android-сборки для этого же коммита.
+          ANDROID_RUN_NUMBER=""
+          for i in $(seq 1 30); do
+            ANDROID_RUN_NUMBER=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${COMMIT_SHA}&event=push&per_page=1" \
+              --jq '.workflow_runs[0].run_number // empty' 2>/dev/null || true)
+            if [ -n "$ANDROID_RUN_NUMBER" ]; then
+              break
+            fi
+            echo "Waiting for Android workflow run for $COMMIT_SHA..."
+            sleep 10
+          done
+          if [ -z "$ANDROID_RUN_NUMBER" ]; then
+            echo "Android workflow run for $COMMIT_SHA was not found" >&2
+            exit 1
+          fi
+          TAG="v${ANDROID_RUN_NUMBER}"
+          echo "Android release tag: $TAG"
+
+          # Ждём, пока Android-сборка создаст релиз и загрузит APK.
+          for i in $(seq 1 90); do
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              break
+            fi
+            echo "Waiting for release $TAG..."
+            sleep 10
+          done
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG was not created" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" build/windows-installer/aiva-windows.exe --clobber
+          echo "EXE attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"

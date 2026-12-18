@@ -697,6 +697,68 @@ def test_current_release_version_is_beta_0_2_b():
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
 
 
+def test_windows_desktop_build_and_release_workflow():
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert "[tool.flet.windows]" in pyproject
+    assert 'artifact = "Aiva"' in pyproject
+
+    workflow = (root / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
+    for snippet in (
+        "runs-on: windows-latest",
+        "flet build windows --yes --artifact Aiva --no-rich-output",
+        "tools/package_windows.py",
+        "tools/windows_installer.iss",
+        "aiva-windows.exe",
+        "actions: read",
+        "gh release upload \"$TAG\" build/windows-installer/aiva-windows.exe --clobber",
+        "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs",
+    ):
+        assert snippet in workflow, snippet
+
+    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
+    assert "releases/latest/download/aiva-windows.exe" in docs
+    assert "beta-0.2.b" in docs
+
+    iss = (root / "tools" / "windows_installer.iss").read_text(encoding="utf-8")
+    for snippet in (
+        "OutputBaseFilename=aiva-windows",
+        "PrivilegesRequired=lowest",
+        'Source: "{#AppSource}\\*"',
+        'Filename: "{app}\\Aiva.exe"',
+    ):
+        assert snippet in iss, snippet
+
+
+def test_windows_installer_packaging_helpers():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "tools" / "package_windows.py"
+    spec = importlib.util.spec_from_file_location("package_windows", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    assert module.numeric_version("beta-0.2.b") == "0.2.11.0"
+    assert module.numeric_version("beta-0.2.9") == "0.2.9.0"
+    assert module.numeric_version("1.2.3") == "1.2.3.0"
+    with pytest.raises(ValueError):
+        module.numeric_version("not-a-version")
+    assert module.APP_EXE_NAME == "Aiva.exe"
+    assert module.INSTALLER_NAME == "aiva-windows.exe"
+
+
+def test_windows_client_uses_windows_installer_for_updates():
+    text = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        'WINDOWS_UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-windows.exe"',
+        "def is_windows():",
+        'update_filename = "aiva_update.exe" if is_win else "aiva_update.apk"',
+        "os.startfile(_dl_path)",
+        'done_btn = "Открыть установщик" if is_win else "Открыть APK"',
+    ):
+        assert snippet in text, snippet
+
+
 def test_video_helpers_round_trip_and_names():
     raw = b"\x00\x00\x00\x18ftypmp42" + b"a" * 128
     payload = make_video_payload(raw, "clip.mp4", "video/mp4")
