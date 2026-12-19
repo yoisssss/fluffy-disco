@@ -807,6 +807,9 @@ def cosmic_dialog(
 ) -> ft.AlertDialog:
     if isinstance(title, str):
         title = ft.Text(title, font_family=FONT_DISPLAY, size=19, weight=ft.FontWeight.W_600, color=p["ink"])
+    if width is not None:
+        # AlertDialog in Flet 1.x has no width/height; constrain its body instead.
+        content = ft.Container(content=content, width=width)
     kwargs = {
         "title": title,
         "content": content,
@@ -819,8 +822,6 @@ def cosmic_dialog(
         "actions_padding": ft.Padding.only(left=20, right=20, top=4, bottom=16),
         "scrollable": scrollable,
     }
-    if width is not None:
-        kwargs["width"] = width
     if inset_padding is not None:
         kwargs["inset_padding"] = inset_padding
     if content_padding is not None:

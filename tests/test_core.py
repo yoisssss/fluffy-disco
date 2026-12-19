@@ -923,6 +923,22 @@ def test_main_clients_wire_video_deletion_and_responsive_dialogs():
         assert "width=460, height=520" not in text
 
 
+def test_cosmic_dialog_wraps_content_for_alert_dialog_width():
+    import flet as ft
+
+    import aiva_theme
+
+    p = aiva_theme.palette(True)
+    body = ft.Column([ft.Text("body")], tight=True)
+    dialog = aiva_theme.cosmic_dialog("Настройки", body, p, width=320)
+    assert isinstance(dialog, ft.AlertDialog)
+    assert isinstance(dialog.content, ft.Container)
+    assert dialog.content.width == 320
+    assert dialog.content.content is body
+    plain = aiva_theme.cosmic_dialog("Стикеры", body, p)
+    assert plain.content is body
+
+
 def test_database_rules_validate_video_and_deleted_for_fields():
     path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
