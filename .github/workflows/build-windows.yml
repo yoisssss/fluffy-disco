@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "flet[all]" pyinstaller flet-notifications pillow pyrebase4 cryptography pycryptodome
+          python -m pip install "flet[all]" pyinstaller flet-notifications flet-video==1.1.4 pillow pyrebase4 cryptography pycryptodome
 
       - name: Build portable single-file EXE
         shell: pwsh

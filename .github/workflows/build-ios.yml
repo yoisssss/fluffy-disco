@@ -42,7 +42,7 @@ jobs:
       - name: Install Flet
         run: |
           python -m pip install --upgrade pip
-          pip install "flet[all]" flet-notifications pillow pyrebase4 cryptography pycryptodome
+          pip install "flet[all]" flet-notifications flet-video==1.1.4 pillow pyrebase4 cryptography pycryptodome
 
       - name: Read iOS version
         id: version
@@ -52,7 +52,7 @@ jobs:
           text = open('pyproject.toml', encoding='utf-8').read()
           m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
           raw = m.group(1) if m else '1.0.0'
-          # beta-0.4.1 -> 0.4.1 (буквенный компонент после цифр — продолжение версии)
+          # beta-0.4.2 -> 0.4.2 (буквенный компонент после цифр — продолжение версии)
           num = re.search(r'(\d+(?:\.\d+)*)(?:\.([a-z]))?(?=$|[-+_])', raw.lower())
           if num:
               version = num.group(1)

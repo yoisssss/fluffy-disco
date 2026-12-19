@@ -219,6 +219,16 @@ VIDEO_EXTENSION_MIMES = {
     "ogv": "video/ogg",
     "ogg": "video/ogg",
 }
+VIDEO_MIME_EXTENSIONS = {
+    "video/mp4": "mp4",
+    "video/x-m4v": "m4v",
+    "video/webm": "webm",
+    "video/quicktime": "mov",
+    "video/3gpp": "3gp",
+    "video/x-matroska": "mkv",
+    "video/x-msvideo": "avi",
+    "video/ogg": "ogv",
+}
 VIDEO_MIME_PATTERN = r"video/(?:mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg)"
 VIDEO_DATA_URL_RE = re.compile(
     r"^data:(?P<mime>video/(?:mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg));base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
@@ -614,6 +624,16 @@ def make_video_payload(raw: bytes, name: Any, mime: Any = None) -> dict[str, Any
     if payload is None:
         raise ValueError("Не удалось подготовить видео к отправке.")
     return payload
+
+
+def video_playback_cache_name(raw: Any) -> str | None:
+    """Детерминированное имя файла кэша для нативного проигрывателя видео."""
+    payload = normalize_video_payload(raw)
+    if not payload:
+        return None
+    digest = hashlib.sha256(payload["data"].encode("ascii")).hexdigest()[:40]
+    extension = VIDEO_MIME_EXTENSIONS.get(payload["type"], "mp4")
+    return f"{digest}.{extension}"
 
 
 def video_download_filename(raw_name: Any, message_id: Any = "") -> str:

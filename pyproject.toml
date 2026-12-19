@@ -1,9 +1,10 @@
 [project]
 name = "messenger"
-version = "beta-0.4.1"
+version = "beta-0.4.2"
 dependencies = [
     "flet",
     "flet-notifications",
+    "flet-video==1.1.4",
     "pillow",
     "pyrebase4",
     "cryptography",
