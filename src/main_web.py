@@ -58,6 +58,26 @@ from aiva_core import (
     with_auth_param,
 )
 
+from aiva_theme import (
+    FONT_BODY,
+    apply_cosmic_theme,
+    body_text,
+    brand_mark,
+    cosmic_dialog,
+    display_text,
+    divider,
+    eyebrow,
+    field,
+    ghost_button,
+    glass_card,
+    icon_button,
+    palette,
+    primary_button,
+    rgba,
+    screen_stack,
+    snack,
+)
+
 log = logging.getLogger("aiva")
 
 try:
@@ -126,14 +146,14 @@ if sys.platform == "emscripten":
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
+APP_VERSION = "beta-0.4.0"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
 
 def main(page: ft.Page):
     page.title = "Aiva"
     page.padding = 0
-    page.dark_theme = ft.Theme(color_scheme=ft.ColorScheme(primary="#FFA500", secondary="#FF8C00", surface="#0B132B", on_surface="white"))
-    page.theme = ft.Theme(color_scheme=ft.ColorScheme(primary="#5A67D8", secondary="#9F7AEA", surface="#F0F2F5", on_surface="black"))
+    apply_cosmic_theme(page)
     page.theme_mode = ft.ThemeMode.DARK
 
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
@@ -459,13 +479,18 @@ def main(page: ft.Page):
             raise Exception("Не удалось проверить подтверждение — проверьте интернет и попробуйте снова")
 
     def show_verify_screen(notice=None):
-        page.clean(); page.padding = 10
-        _tc = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
-        _sc = "#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280"
-        notice_text = ft.Text(notice if notice else f"Мы отправили письмо с подтверждением на {current_email}.\nОткройте его и нажмите кнопку подтверждения, затем нажмите «Я подтвердил».\n\nЕсли письма нет — проверьте папки «Спам» и «Рассылки», оно может дойти с задержкой до пары минут.", size=15, color=_sc, text_align=ft.TextAlign.CENTER)
-        btn_check = ft.Button("Я подтвердил", width=220, height=45, bgcolor=ft.Colors.BLUE_400, color="white")
-        btn_resend = ft.TextButton("Отправить письмо заново")
-        btn_exit = ft.TextButton("Выйти")
+        dark = page.theme_mode == ft.ThemeMode.DARK
+        p = palette(dark)
+        page.clean(); page.padding = 0
+        _card_w = min(440, max(286, int((page.width or 0) - 40))) if (page.width or 0) else 440
+        _inner_w = _card_w - 48
+        notice_text = ft.Text(
+            notice if notice else f"Мы отправили письмо с подтверждением на {current_email}.\nОткройте его и нажмите кнопку подтверждения, затем нажмите «Я подтвердил».\n\nЕсли письма нет — проверьте папки «Спам» и «Рассылки», оно может дойти с задержкой до пары минут.",
+            size=14, color=p["muted"], font_family=FONT_BODY, text_align=ft.TextAlign.CENTER, no_wrap=False, width=_inner_w,
+        )
+        btn_check = primary_button("Я подтвердил", p, width=_inner_w)
+        btn_resend = ghost_button("Отправить письмо заново", p, width=_inner_w, height=42)
+        btn_exit = ghost_button("Выйти", p, width=_inner_w, height=40)
 
         async def verify_check(e):
             try:
@@ -495,20 +520,46 @@ def main(page: ft.Page):
         btn_resend.on_click = lambda e: page.run_task(resend_verify, e)
         btn_exit.on_click = lambda e: page.run_task(verify_logout, e)
 
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Подтверждение почты", size=24, weight=ft.FontWeight.BOLD, color=_tc), ft.Container(height=10), notice_text, ft.Container(height=15), btn_check, ft.Container(height=5), btn_resend, btn_exit], horizontal_alignment=ft.CrossAxisAlignment.CENTER, alignment=ft.MainAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        card = glass_card(
+            ft.Column([
+                brand_mark(p, 48),
+                eyebrow("Aiva Messenger", p),
+                display_text("Подтверждение почты", p, size=23, text_align=ft.TextAlign.CENTER),
+                notice_text,
+                ft.Container(height=2),
+                btn_check,
+                btn_resend,
+                btn_exit,
+                body_text(f"Aiva Messenger · {APP_VERSION}", p, size=11, color_key="soft", text_align=ft.TextAlign.CENTER),
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+            p, width=_card_w, padding=24,
+        )
+        stack, _backdrop = screen_stack(dark, card)
+        page.add(ft.SafeArea(stack, expand=True))
         page.update()
 
     def show_maintenance():
         nonlocal active_chat_id, is_maintenance, poll_generation, maintenance_watch_running
         poll_generation += 1
         is_maintenance = True; active_chat_id = None
-        page.clean(); page.padding = 10
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([
-            ft.Text("🛠️", size=80),
-            ft.Text("Технические работы.", size=28, weight=ft.FontWeight.BOLD),
-            ft.Text("Скоро все починим!", size=20),
-            ft.TextButton("Вход для администратора", on_click=lambda e: show_login()),
-        ], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        dark = page.theme_mode == ft.ThemeMode.DARK
+        p = palette(dark)
+        page.clean(); page.padding = 0
+        _w = min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420
+        card = glass_card(
+            ft.Column([
+                brand_mark(p, 54),
+                eyebrow("Aiva Messenger", p),
+                display_text("Технические работы.", p, size=25, text_align=ft.TextAlign.CENTER),
+                body_text("Скоро всё починим — загляните чуть позже.", p, size=14, text_align=ft.TextAlign.CENTER),
+                ft.Container(height=6),
+                ghost_button("Вход для администратора", p, width=_w - 48, height=42, on_click=lambda e: show_login()),
+                body_text(f"Aiva Messenger · {APP_VERSION}", p, size=11, color_key="soft", text_align=ft.TextAlign.CENTER),
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+            p, width=_w, padding=26,
+        )
+        stack, _backdrop = screen_stack(dark, card)
+        page.add(ft.SafeArea(stack, expand=True))
         page.update()
         if not maintenance_watch_running:
             maintenance_watch_running = True
@@ -571,7 +622,7 @@ def main(page: ft.Page):
 
     def _notify_snack(text):
         try:
-            page.snack_bar = ft.SnackBar(ft.Text(text))
+            page.snack_bar = snack(text)
             page.snack_bar.open = True
             page.update()
         except Exception:
@@ -827,8 +878,9 @@ def main(page: ft.Page):
             return True
         loop = asyncio.get_running_loop()
         fut = loop.create_future()
-        key_field = ft.TextField(label="Админ-ключ", password=True, can_reveal_password=True)
-        err_text = ft.Text("", color=ft.Colors.RED_400, size=12, visible=False)
+        p = palette(page.theme_mode == ft.ThemeMode.DARK)
+        key_field = field(p, label="Админ-ключ", password=True, can_reveal_password=True, expand=True)
+        err_text = ft.Text("", color=p["ink"], size=12, visible=False, font_family=FONT_BODY)
 
         def close(result):
             try:
@@ -857,16 +909,18 @@ def main(page: ft.Page):
         def cancel(e):
             close(False)
 
-        dlg = ft.AlertDialog(
-            title=ft.Text("Админ-доступ"),
-            content=ft.Column([
-                ft.Text(reason or "Введите админ-ключ. Он не сохраняется на устройстве.", size=14),
+        dlg = cosmic_dialog(
+            "Админ-доступ",
+            ft.Column([
+                body_text(reason or "Введите админ-ключ. Он не сохраняется на устройстве.", p, size=13),
+                ft.Container(height=2),
                 key_field,
                 err_text,
-            ], tight=True),
+            ], tight=True, spacing=8),
+            p,
             actions=[
-                ft.TextButton("Отмена", on_click=cancel),
-                ft.Button("Открыть", on_click=lambda e: page.run_task(submit, e)),
+                ghost_button("Отмена", p, on_click=cancel),
+                primary_button("Открыть", p, on_click=lambda e: page.run_task(submit, e)),
             ],
         )
         key_field.on_submit = lambda e: page.run_task(submit, e)
@@ -879,17 +933,33 @@ def main(page: ft.Page):
         nonlocal is_maintenance
         is_maintenance = False
         reset_auth_state()
-        page.clean(); page.padding = 10
-        
-        email_input = ft.TextField(label="Email", width=300)
-        pass_input = ft.TextField(label="Пароль", password=True, can_reveal_password=True, width=300)
-        loading_ring = ft.ProgressRing(visible=False, width=40, height=40)
-        btn_login = ft.Button("Войти", width=140, height=45)
-        btn_register = ft.Button("Регистрация", width=140, height=45)
-        error_banner = ft.Container(content=ft.Text(error_msg if error_msg else "", color=ft.Colors.WHITE, text_align=ft.TextAlign.CENTER, size=14), bgcolor=ft.Colors.RED_400, padding=10, border_radius=8, visible=bool(error_msg), width=300)
+        dark = page.theme_mode == ft.ThemeMode.DARK
+        p = palette(dark)
+        page.clean(); page.padding = 0
+
+        _card_w = min(430, max(284, int((page.width or 0) - 40))) if (page.width or 0) else 430
+        _inner_w = _card_w - 52
+        email_input = field(p, label="Email", hint_text="you@example.com", width=_inner_w, on_submit=lambda e: _login_click(e))
+        pass_input = field(p, label="Пароль", password=True, can_reveal_password=True, width=_inner_w, on_submit=lambda e: _login_click(e))
+        loading_ring = ft.ProgressRing(visible=False, width=26, height=26, stroke_width=2, color=p["ink"])
+        btn_login = primary_button("Войти", p, width=150, height=44)
+        btn_register = ghost_button("Регистрация", p, width=150, height=44)
+        error_text = ft.Text(error_msg if error_msg else "", color=p["ink"], size=13, font_family=FONT_BODY, expand=True)
+        error_banner = ft.Container(
+            content=ft.Row([
+                ft.Icon(ft.Icons.ERROR_OUTLINE, size=16, color=p["ink"]),
+                error_text,
+            ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            bgcolor=rgba("#ffffff", 0.07) if dark else rgba("#0a0a0c", 0.06),
+            border=ft.Border.all(1, p["line_strong"]),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+            border_radius=14,
+            visible=bool(error_msg),
+            width=_inner_w,
+        )
 
         def show_error(msg):
-            error_banner.content.value = msg; error_banner.visible = True; page.update()
+            error_text.value = msg; error_banner.visible = True; page.update()
 
         async def do_login(e):
             nonlocal user_info, current_email, current_uid, current_name
@@ -969,7 +1039,29 @@ def main(page: ft.Page):
         btn_login.on_click = _login_click
         btn_register.on_click = _register_click
 
-        page.add(ft.SafeArea(ft.Container(content=ft.Column([ft.Text("Вход в Aiva", size=28, weight=ft.FontWeight.BOLD), ft.Container(height=20), email_input, ft.Container(height=10), pass_input, ft.Container(height=10), error_banner, ft.Container(height=10), ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10), ft.Container(height=20), loading_ring], alignment=ft.MainAxisAlignment.CENTER, horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER, expand=True), expand=True))
+        card = glass_card(
+            ft.Column([
+                ft.Row([
+                    brand_mark(p, 46),
+                    ft.Column([
+                        eyebrow("Aiva Messenger", p),
+                        display_text("С возвращением", p, size=21),
+                    ], spacing=4, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START, expand=True),
+                ], spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                ft.Container(height=4),
+                body_text("Войдите, чтобы продолжить общение.", p, size=13, color_key="soft"),
+                ft.Container(height=2),
+                email_input,
+                pass_input,
+                error_banner,
+                ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10, tight=True),
+                ft.Container(content=loading_ring, alignment=ft.Alignment(0, 0), height=30),
+                body_text(f"Aiva Messenger · {APP_VERSION}", p, size=11, color_key="soft", text_align=ft.TextAlign.CENTER),
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+            p, width=_card_w, padding=26,
+        )
+        stack, _backdrop = screen_stack(dark, card)
+        page.add(ft.SafeArea(stack, expand=True))
         page.update()
 
     async def check_session():
@@ -996,22 +1088,48 @@ def main(page: ft.Page):
         except Exception:
             return True
 
+    pending_initial_chat = None
+
     def build_main_layout():
         try:
+            nonlocal pending_initial_chat
+            _old_cleanup = notify_state.get("layout_cleanup")
+            if callable(_old_cleanup):
+                try:
+                    _old_cleanup()
+                except Exception:
+                    log.debug("build_main_layout: старая раскладка не остановлена", exc_info=True)
+            notify_state["layout_cleanup"] = None
             page.clean(); page.padding = 0
+            dark = page.theme_mode == ft.ThemeMode.DARK
+            p = palette(dark)
+            page.bgcolor = p["bg"]
             
             sidebar = ft.Column(spacing=0, scroll=ft.ScrollMode.AUTO, expand=True)
             sidebar_container = ft.Container(
                 content=sidebar,
-                left=0, top=0, bottom=0, width=260,
-                bgcolor="#1C2541" if page.theme_mode == ft.ThemeMode.DARK else "#F7F8FA",
+                left=0, top=0, bottom=0, width=272,
+                bgcolor=p["sidebar"],
+                border=ft.Border.only(right=ft.BorderSide(1, p["line"])),
                 clip_behavior=ft.ClipBehavior.HARD_EDGE,
-                shadow=ft.BoxShadow(blur_radius=16, color=ft.Colors.with_opacity(0.35, ft.Colors.BLACK)),
+                shadow=ft.BoxShadow(blur_radius=24, offset=ft.Offset(6, 0), color=rgba("#000000", 0.36 if dark else 0.12)),
             )
-            chat_area = ft.Container(left=0, top=0, right=0, bottom=0)
+            def _chat_gradient():
+                if dark:
+                    return ft.RadialGradient(
+                        center=ft.Alignment(0.2, -0.8), radius=1.15,
+                        colors=[rgba("#ffffff", 0.055), rgba("#ffffff", 0.015), rgba("#ffffff", 0.0)],
+                        stops=[0.0, 0.45, 1.0],
+                    )
+                return ft.RadialGradient(
+                    center=ft.Alignment(0.2, -0.8), radius=1.15,
+                    colors=[rgba("#ffffff", 0.9), rgba("#ffffff", 0.35), rgba("#ffffff", 0.0)],
+                    stops=[0.0, 0.45, 1.0],
+                )
+            chat_area = ft.Container(left=0, top=0, right=0, bottom=0, bgcolor=p["bg"], gradient=_chat_gradient())
             scrim = ft.Container(
                 left=0, top=0, right=0, bottom=0,
-                bgcolor=ft.Colors.with_opacity(0.45, ft.Colors.BLACK),
+                bgcolor=p["scrim"],
                 visible=False,
             )
 
@@ -1027,12 +1145,12 @@ def main(page: ft.Page):
                     sidebar_open = not is_mobile
                 if is_mobile:
                     chat_area.left = 0
-                    sidebar_container.width = min(300, max(240, int(width * 0.82)))
+                    sidebar_container.width = min(300, max(248, int(width * 0.84)))
                     sidebar_container.visible = sidebar_open
                     scrim.visible = sidebar_open
                 else:
-                    chat_area.left = 261 if sidebar_open else 0
-                    sidebar_container.width = 260
+                    chat_area.left = 273 if sidebar_open else 0
+                    sidebar_container.width = 272
                     sidebar_container.visible = sidebar_open
                     scrim.visible = False
                 if update:
@@ -1056,12 +1174,32 @@ def main(page: ft.Page):
 
             scrim.on_click = close_sidebar
             
-            active_chat_title = ft.Text("Общий чат", size=18, weight=ft.FontWeight.BOLD, expand=True)
-            chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True)
-            new_message = ft.TextField(hint_text="Сообщение...", expand=True, border_radius=20)
-            send_button = ft.IconButton(icon=ft.Icons.SEND, icon_color=ft.Colors.BLUE)
-            attach_button = ft.IconButton(
-                icon=ft.Icons.IMAGE_OUTLINED,
+            active_chat_title = ft.Text(
+                "Общий чат", size=14, weight=ft.FontWeight.W_600,
+                font_family=FONT_BODY, color=p["ink"], expand=True,
+                no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS,
+            )
+            chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True, padding=ft.Padding.symmetric(horizontal=14, vertical=10))
+            new_message = field(
+                p, hint_text="Сообщение...", expand=True, border_radius=22, text_size=14,
+                content_padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+            )
+            send_button = ft.IconButton(
+                icon=ft.Icons.ARROW_UPWARD,
+                icon_size=20,
+                icon_color=p["on_accent"],
+                tooltip="Отправить",
+                width=42, height=42,
+                style=ft.ButtonStyle(
+                    shape=ft.CircleBorder(),
+                    bgcolor=p["accent"],
+                    overlay_color=rgba(p["bg"], 0.12),
+                    padding=ft.Padding.all(0),
+                ),
+            )
+            attach_button = icon_button(
+                ft.Icons.IMAGE_OUTLINED,
+                p,
                 tooltip="Прикрепить фото или видео",
                 action=ft.PickFiles(
                     image_picker,
@@ -1072,8 +1210,9 @@ def main(page: ft.Page):
                     compression_quality=80,
                 ),
             )
-            attach_file_button = ft.IconButton(
-                icon=ft.Icons.ATTACH_FILE,
+            attach_file_button = icon_button(
+                ft.Icons.ATTACH_FILE,
+                p,
                 tooltip="Прикрепить файл",
                 action=ft.PickFiles(
                     file_picker,
@@ -1083,8 +1222,9 @@ def main(page: ft.Page):
                     with_data=True,
                 ),
             )
-            sticker_button = ft.IconButton(
-                icon=ft.Icons.EMOJI_EMOTIONS_OUTLINED,
+            sticker_button = icon_button(
+                ft.Icons.EMOJI_EMOTIONS_OUTLINED,
+                p,
                 tooltip="Стикеры",
                 on_click=lambda e: open_sticker_picker(e),
             )
@@ -1094,76 +1234,76 @@ def main(page: ft.Page):
             pending_video = None
             image_preview_image = ft.Image(
                 src="",
-                width=64,
-                height=64,
+                width=56,
+                height=56,
                 fit=ft.BoxFit.COVER,
-                border_radius=8,
+                border_radius=10,
             )
-            image_preview_text = ft.Text("", size=12)
+            image_preview_text = ft.Text("", size=12, color=p["muted"], font_family=FONT_BODY)
             image_preview = ft.Container(
                 visible=False,
                 content=ft.Row([
                     image_preview_image,
                     ft.Container(content=image_preview_text, expand=True),
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_size=16,
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
                         tooltip="Убрать изображение",
                         on_click=lambda e: clear_pending_image(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
             sticker_preview_image = ft.Image(
                 src="",
-                width=64,
-                height=64,
+                width=56,
+                height=56,
                 fit=ft.BoxFit.CONTAIN,
             )
-            sticker_preview_text = ft.Text("", size=12)
+            sticker_preview_text = ft.Text("", size=12, color=p["muted"], font_family=FONT_BODY)
             sticker_preview = ft.Container(
                 visible=False,
                 content=ft.Row([
                     sticker_preview_image,
                     ft.Container(content=sticker_preview_text, expand=True),
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_size=16,
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
                         tooltip="Убрать стикер",
                         on_click=lambda e: clear_pending_sticker(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
-            file_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            file_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False, color=p["muted"], font_family=FONT_BODY)
             file_preview = ft.Container(
                 visible=False,
                 content=ft.Row([
-                    ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=24),
+                    ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=22, color=p["ink"]),
                     ft.Container(content=file_preview_text, expand=True),
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_size=16,
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
                         tooltip="Убрать файл",
                         on_click=lambda e: clear_pending_file(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
-            video_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            video_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False, color=p["muted"], font_family=FONT_BODY)
             video_preview = ft.Container(
                 visible=False,
                 content=ft.Row([
-                    ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=24),
+                    ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=22, color=p["ink"]),
                     ft.Container(content=video_preview_text, expand=True),
-                    ft.IconButton(
-                        icon=ft.Icons.CLOSE,
-                        icon_size=16,
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
                         tooltip="Убрать видео",
                         on_click=lambda e: clear_pending_video(),
                     ),
                 ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
 
             presence_task = None
@@ -1198,16 +1338,31 @@ def main(page: ft.Page):
             async def presence_disconnect():
                 await stop_presence(True)
 
+            def _cleanup_layout():
+                nonlocal presence_stopped, poll_generation, active_chat_id
+                presence_stopped = True
+                notify_state["watch_token"] += 1
+                poll_generation += 1
+                active_chat_id = None
+                if presence_task is not None:
+                    try:
+                        presence_task.cancel()
+                    except Exception as ex:
+                        log.debug("cleanup_layout: %s", ex)
+
+            notify_state["layout_cleanup"] = _cleanup_layout
+
             reply_target = None
-            reply_text = ft.Text("", size=13, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False)
+            reply_text = ft.Text("", size=13, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False, color=p["muted"], font_family=FONT_BODY)
             reply_bar = ft.Container(
                 content=ft.Row([
-                    ft.Icon(ft.Icons.REPLY, size=16),
+                    ft.Icon(ft.Icons.REPLY, size=16, color=p["ink"]),
                     ft.Container(content=reply_text, expand=True),
-                    ft.IconButton(icon=ft.Icons.CLOSE, icon_size=16, tooltip="Отменить ответ", on_click=lambda e: clear_reply()),
-                ], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                    icon_button(ft.Icons.CLOSE, p, size=28, icon_size=15, tooltip="Отменить ответ", on_click=lambda e: clear_reply()),
+                ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 visible=False,
-                padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
 
             def clear_reply(e=None):
@@ -1295,20 +1450,23 @@ def main(page: ft.Page):
                         ft.Text(
                             meta["label"], size=10, no_wrap=True,
                             overflow=ft.TextOverflow.ELLIPSIS,
-                            text_align=ft.TextAlign.CENTER, width=68,
+                            text_align=ft.TextAlign.CENTER, width=72,
+                            color=p["muted"], font_family=FONT_BODY,
                         ),
-                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=2, tight=True),
-                    width=78,
-                    padding=4,
-                    border_radius=12,
+                    ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=4, tight=True),
+                    width=86,
+                    padding=8,
+                    border_radius=16,
+                    bgcolor=p["panel_soft"],
+                    border=ft.Border.all(1, p["line_soft"]),
                     ink=True,
                     on_click=lambda e, sticker_id=sid: pick_sticker(sticker_id),
                 )
                 for sid, meta in STICKERS.items()
             ]
-            sticker_dialog = ft.AlertDialog(
-                title=ft.Text("Стикеры"),
-                content=ft.Column(
+            sticker_dialog = cosmic_dialog(
+                "Стикеры",
+                ft.Column(
                     [ft.Row(
                         sticker_cells,
                         wrap=True,
@@ -1320,9 +1478,10 @@ def main(page: ft.Page):
                     tight=True,
                     scroll=ft.ScrollMode.AUTO,
                 ),
-                actions=[ft.TextButton("Закрыть", on_click=close_sticker_picker)],
+                p,
+                actions=[ghost_button("Закрыть", p, on_click=close_sticker_picker)],
                 inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
-                content_padding=ft.Padding.symmetric(horizontal=8, vertical=8),
+                content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
             )
             page.overlay.append(sticker_dialog)
 
@@ -1353,7 +1512,7 @@ def main(page: ft.Page):
                         video_payload = None
                 except Exception as ex:
                     log.debug("media pick: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось обработать файл."))
+                    page.snack_bar = snack(str(ex) or "Не удалось обработать файл.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1392,7 +1551,7 @@ def main(page: ft.Page):
                     file_payload = await asyncio.to_thread(make_file_payload, raw, getattr(picked, "name", None))
                 except Exception as ex:
                     log.debug("file pick: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text(str(ex) or "Не удалось подготовить файл."))
+                    page.snack_bar = snack(str(ex) or "Не удалось подготовить файл.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1413,7 +1572,7 @@ def main(page: ft.Page):
             async def save_image(message_id, image_raw):
                 prepared = image_download_data(image_raw, message_id)
                 if not prepared:
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить изображение к скачиванию."))
+                    page.snack_bar = snack("Не удалось подготовить изображение к скачиванию.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1427,7 +1586,7 @@ def main(page: ft.Page):
                     )
                 except Exception as ex:
                     log.debug("image save: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить изображение. Попробуйте ещё раз."))
+                    page.snack_bar = snack("Не удалось сохранить изображение. Попробуйте ещё раз.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1437,14 +1596,14 @@ def main(page: ft.Page):
                     result_text = "Скачивание изображения началось"
                 else:
                     return
-                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar = snack(result_text)
                 page.snack_bar.open = True
                 page.update()
 
             async def save_video(message_id, video_raw):
                 prepared = video_download_data(video_raw, message_id)
                 if not prepared:
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить видео к скачиванию."))
+                    page.snack_bar = snack("Не удалось подготовить видео к скачиванию.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1458,7 +1617,7 @@ def main(page: ft.Page):
                     )
                 except Exception as ex:
                     log.debug("video save: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить видео. Попробуйте ещё раз."))
+                    page.snack_bar = snack("Не удалось сохранить видео. Попробуйте ещё раз.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1468,14 +1627,14 @@ def main(page: ft.Page):
                     result_text = "Скачивание видео началось"
                 else:
                     return
-                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar = snack(result_text)
                 page.snack_bar.open = True
                 page.update()
 
             async def save_file(message_id, file_raw):
                 prepared = file_download_data(file_raw, message_id)
                 if not prepared:
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось подготовить файл к скачиванию."))
+                    page.snack_bar = snack("Не удалось подготовить файл к скачиванию.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1489,7 +1648,7 @@ def main(page: ft.Page):
                     )
                 except Exception as ex:
                     log.debug("file save: %s", ex)
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить файл. Попробуйте ещё раз."))
+                    page.snack_bar = snack("Не удалось сохранить файл. Попробуйте ещё раз.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1499,7 +1658,7 @@ def main(page: ft.Page):
                     result_text = "Скачивание файла началось"
                 else:
                     return
-                page.snack_bar = ft.SnackBar(ft.Text(result_text))
+                page.snack_bar = snack(result_text)
                 page.snack_bar.open = True
                 page.update()
 
@@ -1547,7 +1706,7 @@ def main(page: ft.Page):
                         users[current_uid] = True
                 except Exception:
                     log.exception("Не удалось изменить реакцию")
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось поставить реакцию. Проверьте интернет."))
+                    page.snack_bar = snack("Не удалось поставить реакцию. Проверьте интернет.")
                     page.snack_bar.open = True
                     page.update()
 
@@ -1562,7 +1721,7 @@ def main(page: ft.Page):
                         raise Exception(str(res.status))
                 except Exception:
                     log.exception("Не удалось удалить сообщение у всех")
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение. Проверьте интернет."))
+                    page.snack_bar = snack("Не удалось удалить сообщение. Проверьте интернет.")
                     page.snack_bar.open = True
                     page.update()
                     return
@@ -1579,114 +1738,141 @@ def main(page: ft.Page):
                         raise Exception(str(res.status))
                 except Exception:
                     log.exception("Не удалось удалить сообщение у себя")
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение. Проверьте интернет."))
+                    page.snack_bar = snack("Не удалось удалить сообщение. Проверьте интернет.")
                     page.snack_bar.open = True
                     page.update()
                     return
 
+            def _bubble_max_width():
+                avail = max(120, (page.width or 400) - (0 if is_mobile or not sidebar_open else 272))
+                return int(max(80, min(avail * 0.82, 520)))
+
             def create_bubble(data, users_map=None, online_map=None):
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
                 is_own = (data.get('uid') == current_uid)
                 time_str = format_message_time(data.get('timestamp'))
-                bg, txt_color, border = ("#FFA500", "black", None) if is_own else ("#1C2541", "white", ft.Border.all(1, "#FFA500")) if page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8", "white", None) if is_own else ("white", "black", ft.Border.all(1, "#9F7AEA"))
-                nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.BOLD, color=txt_color)]
+                if is_own:
+                    bg, txt_color = p["own_bg"], p["own_fg"]
+                    sub_color, subtle_bg, line_color = p["own_muted"], p["own_subtle"], p["own_line"]
+                else:
+                    bg, txt_color = p["in_bg"], p["in_fg"]
+                    sub_color, subtle_bg, line_color = p["in_muted"], p["in_subtle"], p["in_line"]
+                nick_controls = [ft.Text(nick, size=12, weight=ft.FontWeight.W_700, color=txt_color, font_family=FONT_BODY)]
                 if data.get('uid') in verified_uids: nick_controls.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
-                nick_wrap = ft.Row(nick_controls, spacing=3, tight=True)
+                nick_wrap = ft.Row(nick_controls, spacing=4, tight=True)
                 is_online = bool((online_map or {}).get(data.get('uid')))
-                status_color = ("#15803D" if is_online else "#6B7280") if txt_color == "black" else ("#4ADE80" if is_online else "#CBD5E1")
+                status_color = txt_color if is_online else sub_color
                 msg_id = data.get('_id', '')
                 reactions = normalize_reactions(data.get('reactions'))
                 reply = normalize_reply(data.get('reply_to'))
                 content_controls = [
-                    nick_wrap,
-                    ft.Text("в сети" if is_online else "оффлайн", size=10, color=status_color),
+                    ft.Row([
+                        nick_wrap,
+                        ft.Container(width=5),
+                        ft.Text("в сети" if is_online else "оффлайн", size=10, color=status_color, font_family=FONT_BODY),
+                    ], spacing=2, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 ]
                 if reply:
                     content_controls.append(ft.Container(
                         content=ft.Text(
                             f"↪ {reply['user'] or 'Сообщение'}: {reply['text']}",
-                            size=12, color=txt_color, italic=True, no_wrap=False,
+                            size=12, color=sub_color, italic=True, no_wrap=False, font_family=FONT_BODY,
                         ),
-                        border=ft.Border.only(left=ft.BorderSide(2, txt_color)),
-                        padding=ft.Padding.only(left=6, top=2, bottom=2),
+                        border=ft.Border.only(left=ft.BorderSide(2, sub_color)),
+                        padding=ft.Padding.only(left=8, top=2, bottom=2),
                     ))
                 img_src = normalize_image_data_url(data.get('image'))
                 if img_src:
+                    img_width = max(120, min(260, _bubble_max_width() - 24))
                     content_controls.append(ft.Image(
                         src=img_src,
-                        width=260,
+                        width=img_width,
                         fit=ft.BoxFit.CONTAIN,
-                        border_radius=10,
-                        error_content=ft.Text("Не удалось показать изображение", size=12, color=txt_color),
+                        border_radius=12,
+                        error_content=ft.Text("Не удалось показать изображение", size=12, color=txt_color, font_family=FONT_BODY),
                     ))
                 sticker_id = normalize_sticker_id(data.get('sticker'))
                 if sticker_id:
                     sticker = STICKERS[sticker_id]
+                    sticker_size = min(180, max(120, _bubble_max_width() - 48))
                     content_controls.append(ft.Image(
                         src=sticker["asset"],
-                        width=160,
-                        height=160,
+                        width=sticker_size,
+                        height=sticker_size,
                         fit=ft.BoxFit.CONTAIN,
                         semantics_label=sticker["label"],
-                        error_content=ft.Text("Не удалось показать стикер", size=12, color=txt_color),
+                        error_content=ft.Text("Не удалось показать стикер", size=12, color=txt_color, font_family=FONT_BODY),
                     ))
                 file_info = normalize_file_payload(data.get('file'))
                 if file_info:
                     content_controls.append(ft.Container(
                         content=ft.Row([
-                            ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=28, color=txt_color),
+                            ft.Container(
+                                content=ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=20, color=txt_color),
+                                width=36, height=36, alignment=ft.Alignment(0, 0),
+                                bgcolor=rgba(txt_color, 0.10), border_radius=10,
+                            ),
                             ft.Container(
                                 content=ft.Column([
                                     ft.Text(
-                                        file_info["name"], size=13, weight=ft.FontWeight.BOLD,
+                                        file_info["name"], size=13, weight=ft.FontWeight.W_600,
                                         color=txt_color, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
-                                        no_wrap=False,
+                                        no_wrap=False, font_family=FONT_BODY,
                                     ),
                                     ft.Text(
                                         format_file_size(file_info["size"]), size=11,
-                                        color=txt_color, opacity=0.8,
+                                        color=sub_color, font_family=FONT_BODY,
                                     ),
                                 ], spacing=0, tight=True),
                                 expand=True,
                             ),
                             ft.IconButton(
-                                icon=ft.Icons.DOWNLOAD, icon_size=18, width=36, height=36,
+                                icon=ft.Icons.DOWNLOAD, icon_size=17, width=34, height=34,
                                 tooltip="Скачать файл", icon_color=txt_color,
+                                style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10)),
                                 on_click=lambda e, mid=msg_id, f=file_info: page.run_task(save_file, mid, f),
                             ),
                         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                        bgcolor=ft.Colors.with_opacity(0.12, txt_color),
-                        border_radius=10,
+                        bgcolor=subtle_bg,
+                        border=ft.Border.all(1, line_color),
+                        border_radius=12,
                         padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                     ))
                 video_info = normalize_video_payload(data.get('video'))
                 if video_info:
                     content_controls.append(ft.Container(
                         content=ft.Row([
-                            ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=28, color=txt_color),
+                            ft.Container(
+                                content=ft.Icon(ft.Icons.VIDEO_FILE_OUTLINED, size=20, color=txt_color),
+                                width=36, height=36, alignment=ft.Alignment(0, 0),
+                                bgcolor=rgba(txt_color, 0.10), border_radius=10,
+                            ),
                             ft.Container(
                                 content=ft.Column([
                                     ft.Text(
-                                        video_info["name"], size=13, weight=ft.FontWeight.BOLD,
+                                        video_info["name"], size=13, weight=ft.FontWeight.W_600,
                                         color=txt_color, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS,
-                                        no_wrap=False,
+                                        no_wrap=False, font_family=FONT_BODY,
                                     ),
                                     ft.Text(
                                         f"Видео · {format_file_size(video_info['size'])}", size=11,
-                                        color=txt_color, opacity=0.8,
+                                        color=sub_color, font_family=FONT_BODY,
                                     ),
                                 ], spacing=0, tight=True),
                                 expand=True,
                             ),
                             ft.IconButton(
-                                icon=ft.Icons.DOWNLOAD, icon_size=18, width=36, height=36,
+                                icon=ft.Icons.DOWNLOAD, icon_size=17, width=34, height=34,
                                 tooltip="Скачать видео", icon_color=txt_color,
+                                style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10)),
                                 on_click=lambda e, mid=msg_id, v=video_info: page.run_task(save_video, mid, v),
                             ),
                         ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
-                        bgcolor=ft.Colors.with_opacity(0.12, txt_color),
-                        border_radius=10,
+                        bgcolor=subtle_bg,
+                        border=ft.Border.all(1, line_color),
+                        border_radius=12,
                         padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                     ))
                 text_value = str(data.get('text') or '')
@@ -1697,12 +1883,14 @@ def main(page: ft.Page):
                     or (video_info and text_value.strip() == VIDEO_TEXT_FALLBACK)
                 )
                 if text_value and not hide_fallback:
-                    content_controls.append(ft.Text(text_value, size=16, color=txt_color, no_wrap=False))
-                footer_controls = [ft.Text(time_str, size=10, color=txt_color, opacity=0.8)]
+                    content_controls.append(ft.Text(text_value, size=15, color=txt_color, no_wrap=False, font_family=FONT_BODY))
+                _foot_style = ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10))
+                footer_controls = [ft.Text(time_str, size=10, color=sub_color, font_family=FONT_BODY)]
                 if img_src:
                     footer_controls.append(ft.IconButton(
-                        icon=ft.Icons.DOWNLOAD, icon_size=16, width=32, height=32,
+                        icon=ft.Icons.DOWNLOAD, icon_size=15, width=30, height=30,
                         tooltip="Скачать изображение", icon_color=txt_color,
+                        style=_foot_style,
                         on_click=lambda e, mid=msg_id, raw=img_src: page.run_task(save_image, mid, raw),
                     ))
                 delete_items = []
@@ -1717,11 +1905,14 @@ def main(page: ft.Page):
                 ))
                 footer_controls.extend([
                     ft.IconButton(
-                        icon=ft.Icons.REPLY, icon_size=16, width=32, height=32, tooltip="Ответить",
+                        icon=ft.Icons.REPLY, icon_size=15, width=30, height=30, tooltip="Ответить",
+                        icon_color=txt_color, style=_foot_style,
                         on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
                     ),
                     ft.PopupMenuButton(
-                        icon=ft.Icons.ADD_REACTION, icon_size=16, tooltip="Реакция",
+                        icon=ft.Icons.ADD_REACTION, icon_size=15, width=30, height=30, tooltip="Реакция",
+                        icon_color=txt_color,
+                        style=_foot_style,
                         items=[
                             ft.PopupMenuItem(
                                 content=ft.Text(f"{emoji} {name}"),
@@ -1731,11 +1922,13 @@ def main(page: ft.Page):
                         ],
                     ),
                     ft.PopupMenuButton(
-                        icon=ft.Icons.DELETE_OUTLINE, icon_size=16, tooltip="Удалить",
+                        icon=ft.Icons.DELETE_OUTLINE, icon_size=15, width=30, height=30, tooltip="Удалить",
+                        icon_color=txt_color,
+                        style=_foot_style,
                         items=delete_items,
                     ),
                 ])
-                content_controls.append(ft.Row(footer_controls, spacing=0, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER))
+                content_controls.append(ft.Row(footer_controls, spacing=0, tight=True, alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER))
                 if reactions:
                     chips = []
                     for name, uids in reactions.items():
@@ -1744,17 +1937,27 @@ def main(page: ft.Page):
                             continue
                         mine = current_uid in uids
                         chips.append(ft.Container(
-                            content=ft.Text(f"{emoji} {len(uids)}", size=12, color=txt_color),
-                            bgcolor=ft.Colors.with_opacity(0.28 if mine else 0.12, txt_color),
-                            border_radius=12,
-                            padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                            content=ft.Text(f"{emoji} {len(uids)}", size=12, color=txt_color, font_family=FONT_BODY),
+                            bgcolor=rgba(txt_color, 0.16 if mine else 0.06),
+                            border=ft.Border.all(1, rgba(txt_color, 0.28 if mine else 0.10)),
+                            border_radius=999,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=3),
                             on_click=lambda e, mid=msg_id, r=name, m=data: page.run_task(toggle_reaction, mid, r, m),
                         ))
-                    content_controls.append(ft.Row(chips, wrap=True, spacing=4, run_spacing=4))
+                    content_controls.append(ft.Row(chips, wrap=True, spacing=6, run_spacing=6))
                 bubble = ft.Container(
-                    content=ft.Column(content_controls, spacing=2, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
-                    bgcolor=bg, border=border, border_radius=15, padding=10,
-                    max_width=520,
+                    content=ft.Column(content_controls, spacing=4, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
+                    bgcolor=bg,
+                    border=ft.Border.all(1, line_color),
+                    border_radius=ft.BorderRadius(
+                        top_left=18,
+                        top_right=6 if is_own else 18,
+                        bottom_left=18,
+                        bottom_right=18 if is_own else 6,
+                    ),
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=9),
+                    max_width=_bubble_max_width(),
+                    shadow=ft.BoxShadow(blur_radius=18, offset=ft.Offset(0, 4), color=rgba("#000000", 0.20 if page.theme_mode == ft.ThemeMode.DARK else 0.08)),
                 )
                 return ft.Row([bubble], alignment=ft.MainAxisAlignment.END if is_own else ft.MainAxisAlignment.START)
 
@@ -1764,18 +1967,72 @@ def main(page: ft.Page):
             async def load_chats_sidebar():
                 nonlocal sidebar_signature
                 async with sidebar_lock:
+                    p = palette(page.theme_mode == ft.ThemeMode.DARK)
                     controls = []
-                    controls.append(ft.Container(content=ft.Column([ft.Text(current_name, size=20, weight=ft.FontWeight.BOLD, color="#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"), ft.Row([ft.IconButton(icon=ft.Icons.SEARCH, on_click=open_search_dialog), ft.IconButton(icon=ft.Icons.LIGHT_MODE if page.theme_mode == ft.ThemeMode.DARK else ft.Icons.DARK_MODE, on_click=lambda e: page.run_task(toggle_theme)), ft.IconButton(icon=ft.Icons.NOTIFICATIONS_ACTIVE if notify_state.get("granted") else ft.Icons.NOTIFICATIONS_NONE, tooltip="Уведомления включены" if notify_state.get("granted") else "Включить уведомления", width=36, height=36, on_click=lambda e: page.run_task(on_notify_button_click, e)), ft.IconButton(icon=ft.Icons.SETTINGS, on_click=open_settings), ft.IconButton(icon=ft.Icons.LOGOUT, on_click=lambda e: page.run_task(logout, e))], alignment=ft.MainAxisAlignment.SPACE_BETWEEN, spacing=0)]), padding=15, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)))
 
-                    def go_global(e): page.run_task(switch_chat, "global", "Общий чат")
-                    _fg = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
-                    _is_g = (active_chat_id == "global")
-                    _gbg = ft.Colors.BLUE_900 if (_is_g and page.theme_mode == ft.ThemeMode.DARK) else ("#5A67D8" if _is_g else None)
-                    _gtc = "#FFFFFF" if _is_g else _fg
-                    controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.GROUPS, color=_gtc), title=ft.Text("Общий чат", color=_gtc), bgcolor=_gbg, on_click=go_global))
-                    controls.append(ft.Divider(height=1))
+                    def _nav_item(leading, label, selected, on_click):
+                        return ft.Container(
+                            content=ft.Row([
+                                leading,
+                                ft.Text(
+                                    label, size=14, weight=ft.FontWeight.W_600 if selected else ft.FontWeight.W_500,
+                                    color=p["ink"] if selected else p["muted"], font_family=FONT_BODY,
+                                    expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS,
+                                ),
+                            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                            padding=ft.Padding.symmetric(horizontal=12, vertical=9),
+                            margin=ft.Margin.symmetric(horizontal=8, vertical=2),
+                            border_radius=14,
+                            bgcolor=p["selected"] if selected else None,
+                            border=ft.Border.all(1, p["selected_line"]) if selected else None,
+                            ink=True,
+                            on_click=on_click,
+                        )
+
+                    def _avatar_leading(label, selected):
+                        return ft.Container(
+                            content=ft.Text(
+                                (label or "?").strip()[:1].upper() or "?",
+                                size=11, weight=ft.FontWeight.W_700, color=p["ink"], font_family=FONT_BODY,
+                            ),
+                            width=30, height=30, border_radius=15, alignment=ft.Alignment(0, 0),
+                            bgcolor=p["panel_hover"] if selected else p["panel_soft"],
+                            border=ft.Border.all(1, p["line"]),
+                        )
+
+                    _notify_on = bool(notify_state.get("granted"))
+                    header = ft.Container(
+                        content=ft.Column([
+                            ft.Row([
+                                brand_mark(p, 34),
+                                ft.Column([
+                                    ft.Text(current_name, size=14, weight=ft.FontWeight.W_700, color=p["ink"], font_family=FONT_BODY, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                                    ft.Text("AIVA MESSENGER", size=9, color=p["soft"], weight=ft.FontWeight.W_600, font_family=FONT_BODY, style=ft.TextStyle(letter_spacing=1.4)),
+                                ], spacing=1, tight=True, expand=True),
+                            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                            ft.Row([
+                                icon_button(ft.Icons.SEARCH, p, size=34, icon_size=17, tooltip="Поиск", on_click=open_search_dialog),
+                                icon_button(ft.Icons.LIGHT_MODE if page.theme_mode == ft.ThemeMode.DARK else ft.Icons.DARK_MODE, p, size=34, icon_size=17, tooltip="Сменить тему", on_click=lambda e: page.run_task(toggle_theme)),
+                                icon_button(ft.Icons.NOTIFICATIONS_ACTIVE if _notify_on else ft.Icons.NOTIFICATIONS_NONE, p, size=34, icon_size=17, color=p["ink"] if _notify_on else p["muted"], bgcolor=p["panel_soft"] if _notify_on else None, tooltip="Уведомления включены" if _notify_on else "Включить уведомления", on_click=lambda e: page.run_task(on_notify_button_click, e)),
+                                icon_button(ft.Icons.SETTINGS, p, size=34, icon_size=17, tooltip="Настройки", on_click=open_settings),
+                                icon_button(ft.Icons.LOGOUT, p, size=34, icon_size=17, tooltip="Выйти", color=p["muted"], on_click=lambda e: page.run_task(logout, e)),
+                            ], spacing=2, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        ], spacing=12, tight=True),
+                        padding=ft.Padding.only(left=16, right=12, top=16, bottom=12),
+                    )
+                    controls.append(header)
+
+                    def go_global(e):
+                        page.run_task(switch_chat, "global", "Общий чат")
+                    controls.append(_nav_item(ft.Icon(ft.Icons.GROUPS_OUTLINED, size=18, color=p["ink"] if active_chat_id == "global" else p["muted"]), "Общий чат", active_chat_id == "global", go_global))
                     if admin_uid and current_uid == admin_uid:
-                        controls.append(ft.ListTile(leading=ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS, color=_fg), title=ft.Text("Админ-панель", color=_fg), on_click=lambda e: page.run_task(open_requests, e)))
+                        controls.append(_nav_item(ft.Icon(ft.Icons.ADMIN_PANEL_SETTINGS_OUTLINED, size=18, color=p["muted"]), "Админ-панель", False, lambda e: page.run_task(open_requests, e)))
+
+                    controls.append(ft.Container(height=6))
+                    controls.append(ft.Container(
+                        content=ft.Text("ЛИЧНЫЕ ДИАЛОГИ", size=9, color=p["soft"], weight=ft.FontWeight.W_600, font_family=FONT_BODY, style=ft.TextStyle(letter_spacing=1.4)),
+                        padding=ft.Padding.only(left=20, right=16, top=4, bottom=4),
+                    ))
 
                     peer_entries = []
                     try:
@@ -1799,14 +2056,20 @@ def main(page: ft.Page):
                             found_peers.add(peer_uid)
                             peer_name = (peer or {}).get("display_name", "Неизвестный")
                             peer_entries.append((peer_uid, peer_name))
-                            def go_dm(e, u=peer_uid, n=peer_name): page.run_task(switch_chat, u, n)
-                            is_active = (active_chat_id == peer_uid)
-                            bg_col = ft.Colors.BLUE_900 if is_active and page.theme_mode == ft.ThemeMode.DARK else ("#5A67D8" if is_active else None)
-                            _dtc = "#FFFFFF" if is_active else ("#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748")
-                            controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(peer_name[0].upper() if peer_name else "?", color=_dtc)), title=ft.Text(peer_name, color=_dtc), bgcolor=bg_col, on_click=go_dm))
+                            def go_dm(e, u=peer_uid, n=peer_name):
+                                page.run_task(switch_chat, u, n)
+                            _sel = (active_chat_id == peer_uid)
+                            controls.append(_nav_item(_avatar_leading(peer_name, _sel), peer_name, _sel, go_dm))
                         if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
-                            controls.append(ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(active_chat_title.value[0].upper() if active_chat_title.value else "?", color="#FFFFFF")), title=ft.Text(active_chat_title.value or "Диалог", color="#FFFFFF"), bgcolor=(ft.Colors.BLUE_900 if page.theme_mode == ft.ThemeMode.DARK else "#5A67D8")))
-                    except Exception as ex: log.warning("load_chats_sidebar: %s", ex)
+                            _fallback_name = active_chat_title.value or "Диалог"
+                            controls.append(_nav_item(_avatar_leading(_fallback_name, True), _fallback_name, True, None))
+                        if not found_peers and not (active_chat_id and active_chat_id != "global"):
+                            controls.append(ft.Container(
+                                content=ft.Text("Диалогов пока нет — найдите собеседника через поиск.", size=12, color=p["soft"], font_family=FONT_BODY),
+                                padding=ft.Padding.only(left=20, right=20, top=6, bottom=6),
+                            ))
+                    except Exception as ex:
+                        log.warning("load_chats_sidebar: %s", ex)
                     signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)), bool(notify_state.get("granted")))
                     if signature != sidebar_signature or not sidebar.controls:
                         sidebar.controls.clear()
@@ -1892,7 +2155,7 @@ def main(page: ft.Page):
                                     chat_list.controls.append(create_bubble(msg, users_map, online_map))
                             else:
                                 hint = "Начните переписку — это личный диалог" if active_chat_id != "global" else "Сообщений пока нет — напишите первым!"
-                                chat_list.controls.append(ft.Container(content=ft.Text(hint, size=14, color="#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280", text_align=ft.TextAlign.CENTER), alignment=ft.Alignment.CENTER))
+                                chat_list.controls.append(ft.Container(content=ft.Text(hint, size=13, color=palette(page.theme_mode == ft.ThemeMode.DARK)["soft"], text_align=ft.TextAlign.CENTER, font_family=FONT_BODY), alignment=ft.Alignment.CENTER, padding=24))
                             if chat_list.page: chat_list.update()
                         if polls_count % 5 == 0 and generation == poll_generation:
                             await load_chats_sidebar()
@@ -1955,7 +2218,7 @@ def main(page: ft.Page):
                         _reset_pending_video()
                 except Exception:
                     log.exception("Не удалось отправить сообщение")
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось отправить сообщение. Проверьте интернет."))
+                    page.snack_bar = snack("Не удалось отправить сообщение. Проверьте интернет.")
                     page.snack_bar.open = True
                 send_in_flight = False
                 page.update()
@@ -1964,10 +2227,11 @@ def main(page: ft.Page):
             new_message.on_submit = lambda e: page.run_task(do_send, e)
 
             async def toggle_theme():
+                nonlocal pending_initial_chat
+                if active_chat_id:
+                    pending_initial_chat = (active_chat_id, active_chat_title.value or "Общий чат")
                 page.theme_mode = ft.ThemeMode.LIGHT if page.theme_mode == ft.ThemeMode.DARK else ft.ThemeMode.DARK
-                try: sidebar_container.bgcolor = "#1C2541" if page.theme_mode == ft.ThemeMode.DARK else "#F7F8FA"
-                except Exception as ex: log.debug("toggle_theme: сайдбар не обновлён: %s", ex)
-                page.update(); await load_chats_sidebar(); page.run_task(switch_chat, active_chat_id, active_chat_title.value)
+                build_main_layout()
 
             async def logout(e):
                 nonlocal active_chat_id, poll_generation
@@ -2020,29 +2284,55 @@ def main(page: ft.Page):
                     close_panel()
                     return await ask_admin_key("Админ-сессия истекла. Введите ключ снова.")
 
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+
+                def _section(label):
+                    return ft.Text(
+                        label.upper(), size=10, color=p["soft"], weight=ft.FontWeight.W_600,
+                        font_family=FONT_BODY, style=ft.TextStyle(letter_spacing=1.3),
+                    )
+
+                def _admin_avatar(label):
+                    return ft.Container(
+                        content=ft.Text((label or "?")[:1].upper(), size=12, weight=ft.FontWeight.W_700, color=p["ink"], font_family=FONT_BODY),
+                        width=34, height=34, border_radius=17, alignment=ft.Alignment(0, 0),
+                        bgcolor=p["panel_hover"], border=ft.Border.all(1, p["line"]),
+                    )
+
                 rows = [
-                    ft.Text("Админ-панель", size=18, weight=ft.FontWeight.BOLD),
-                    ft.Text(
-                        "Сессия активна до " + datetime.datetime.fromtimestamp(admin_session_until).strftime("%H:%M"),
-                        size=12, color="#8B9BB4",
+                    ft.Container(
+                        content=ft.Row([
+                            ft.Icon(ft.Icons.LOCK_OUTLINE, size=16, color=p["muted"]),
+                            ft.Text(
+                                "Сессия активна до " + datetime.datetime.fromtimestamp(admin_session_until).strftime("%H:%M"),
+                                size=12, color=p["muted"], font_family=FONT_BODY, expand=True,
+                            ),
+                            ghost_button("Закрыть админ-режим", p, on_click=lambda e2: page.run_task(_end_admin_session, e2), height=34),
+                        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                        border_radius=14, bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]),
                     ),
-                    ft.TextButton("Закрыть админ-режим", on_click=lambda e2: page.run_task(_end_admin_session, e2)),
-                    ft.Divider(),
                 ]
 
                 async def _end_admin_session(e2):
                     await end_admin_session()
                     close_panel()
-                    page.snack_bar = ft.SnackBar(ft.Text("Админ-режим закрыт")); page.snack_bar.open = True; page.update()
+                    page.snack_bar = snack("Админ-режим закрыт"); page.snack_bar.open = True; page.update()
 
-                rows.append(ft.Text("Технические работы", size=16, weight=ft.FontWeight.BOLD))
+                rows.append(divider(p, padding=4))
+                rows.append(_section("Технические работы"))
                 maint_on = maint in [1, "1"]
-                rows.append(ft.Button(
-                    "Выключить техработы" if maint_on else "Включить техработы",
-                    bgcolor=ft.Colors.ORANGE_400 if maint_on else ft.Colors.BLUE_400,
-                    color="white",
-                    on_click=lambda e2: page.run_task(_toggle_maintenance, e2),
+                rows.append(body_text(
+                    "Режим техработ сейчас включён — обычные пользователи видят экран обслуживания." if maint_on
+                    else "Режим техработ выключен — приложение доступно пользователям.",
+                    p, size=12, color_key="soft",
                 ))
+                rows.append(ft.Row([
+                    primary_button(
+                        "Выключить техработы" if maint_on else "Включить техработы",
+                        p, height=38, on_click=lambda e2: page.run_task(_toggle_maintenance, e2),
+                    ),
+                ], tight=True))
 
                 async def _toggle_maintenance(e2):
                     if not await ensure_admin_or_alert():
@@ -2054,20 +2344,22 @@ def main(page: ft.Page):
                             raise Exception(str(res.status))
                     except Exception:
                         log.exception("Не удалось переключить техработы")
-                        page.snack_bar = ft.SnackBar(ft.Text("Не удалось переключить техработы")); page.snack_bar.open = True; page.update()
+                        page.snack_bar = snack("Не удалось переключить техработы"); page.snack_bar.open = True; page.update()
                         return
                     await refresh_panel()
 
-                rows.append(ft.Divider())
-                rows.append(ft.Text("Версия приложения в БД", size=16, weight=ft.FontWeight.BOLD))
-                ver_field = ft.TextField(label="Версия", value=str(db_ver or ""))
+                rows.append(divider(p, padding=4))
+                rows.append(_section("Версия приложения в БД"))
+                ver_field = field(p, label="Версия", value=str(db_ver or ""), expand=True)
                 rows.append(ver_field)
-                rows.append(ft.Button("Сохранить версию", bgcolor=ft.Colors.BLUE_400, color="white", on_click=lambda e2: page.run_task(_save_version, e2)))
+                rows.append(ft.Row([
+                    primary_button("Сохранить версию", p, height=38, on_click=lambda e2: page.run_task(_save_version, e2)),
+                ], tight=True))
 
                 async def _save_version(e2):
                     value = (ver_field.value or "").strip()
                     if not value:
-                        page.snack_bar = ft.SnackBar(ft.Text("Введите версию")); page.snack_bar.open = True; page.update()
+                        page.snack_bar = snack("Введите версию"); page.snack_bar.open = True; page.update()
                         return
                     if not await ensure_admin_or_alert():
                         return
@@ -2077,20 +2369,20 @@ def main(page: ft.Page):
                             raise Exception(str(res.status))
                     except Exception:
                         log.exception("Не удалось сохранить версию")
-                        page.snack_bar = ft.SnackBar(ft.Text("Не удалось сохранить версию")); page.snack_bar.open = True; page.update()
+                        page.snack_bar = snack("Не удалось сохранить версию"); page.snack_bar.open = True; page.update()
                         return
                     await refresh_panel()
 
-                rows.append(ft.Divider())
-                rows.append(ft.Text("Заявки на проверку", size=16, weight=ft.FontWeight.BOLD))
-                rows.append(ft.Text("Одобрение открывает вход без галочки. Галочка выдаётся вручную через settings/verified в БД.", size=12, color="#8B9BB4"))
+                rows.append(divider(p, padding=4))
+                rows.append(_section("Заявки на проверку"))
+                rows.append(body_text("Одобрение открывает вход без галочки. Галочка выдаётся вручную через settings/verified в БД.", p, size=12, color_key="soft"))
                 pending = []
                 if isinstance(data, dict):
                     for rid, info in data.items():
                         if isinstance(info, dict) and (info.get("status") or "pending") == "pending":
                             pending.append((str(rid), str(info.get("email") or ""), str(info.get("uid") or rid), str(info.get("requested_at") or "")))
                 if not pending:
-                    rows.append(ft.Text("Новых заявок нет.", size=14))
+                    rows.append(body_text("Новых заявок нет.", p, size=13, color_key="soft"))
                 for rid, em, u, ts in pending:
                     async def _approve(e2, r=rid, u2=u, em2=em, ts2=ts):
                         if not await ensure_admin_or_alert():
@@ -2101,7 +2393,7 @@ def main(page: ft.Page):
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "approved", "requested_at": ts2})
                         except Exception:
                             log.exception("Не удалось подтвердить заявку %s", r)
-                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось подтвердить заявку")); page.snack_bar.open = True; page.update()
+                            page.snack_bar = snack("Не удалось подтвердить заявку"); page.snack_bar.open = True; page.update()
                             return
                         await refresh_panel()
 
@@ -2112,22 +2404,36 @@ def main(page: ft.Page):
                             await put_req(f"{DB_URL}/verify_requests/{r}.json", {"email": em2, "uid": u2, "status": "rejected", "requested_at": ts2})
                         except Exception:
                             log.exception("Не удалось отклонить заявку %s", r)
-                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось отклонить заявку")); page.snack_bar.open = True; page.update()
+                            page.snack_bar = snack("Не удалось отклонить заявку"); page.snack_bar.open = True; page.update()
                             return
                         await refresh_panel()
 
-                    rows.append(ft.Container(content=ft.Column([ft.Text(em, size=14, weight=ft.FontWeight.BOLD), ft.Text(f"uid: {u}", size=12, color="#8B9BB4")], spacing=2), border=ft.Border.all(1, "#3A4A6B" if page.theme_mode == ft.ThemeMode.DARK else "#E2E8F0"), border_radius=8, padding=8))
-                    rows.append(ft.Row([ft.Button("Подтвердить", on_click=lambda e2, f=_approve: page.run_task(f, e2), bgcolor=ft.Colors.BLUE_400, color="white"), ft.TextButton("Отклонить", on_click=lambda e2, f=_reject: page.run_task(f, e2))], spacing=10))
+                    rows.append(ft.Container(
+                        content=ft.Column([
+                            ft.Row([
+                                _admin_avatar(em),
+                                ft.Column([
+                                    ft.Text(em or "Без почты", size=14, weight=ft.FontWeight.W_600, color=p["ink"], font_family=FONT_BODY, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                                    ft.Text(f"uid: {u}", size=11, color=p["soft"], font_family=FONT_BODY, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                                ], spacing=1, tight=True, expand=True),
+                            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                            ft.Row([
+                                ghost_button("Отклонить", p, height=34, on_click=lambda e2, f=_reject: page.run_task(f, e2)),
+                                primary_button("Подтвердить", p, height=34, on_click=lambda e2, f=_approve: page.run_task(f, e2)),
+                            ], spacing=8, alignment=ft.MainAxisAlignment.END, tight=True),
+                        ], spacing=8, tight=True),
+                        padding=12, border_radius=16, bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]),
+                    ))
 
-                rows.append(ft.Divider())
-                rows.append(ft.Text("Последние сообщения общего чата", size=16, weight=ft.FontWeight.BOLD))
+                rows.append(divider(p, padding=4))
+                rows.append(_section("Последние сообщения общего чата"))
                 recent = []
                 if isinstance(all_msgs, dict):
                     recent = [(str(mid), msg) for mid, msg in all_msgs.items() if isinstance(msg, dict) and "text" in msg]
                     recent.sort(key=lambda item: str(item[1].get("timestamp") or ""), reverse=True)
                     recent = recent[:20]
                 if not recent:
-                    rows.append(ft.Text("Сообщений нет.", size=14))
+                    rows.append(body_text("Сообщений нет.", p, size=13, color_key="soft"))
                 for mid, msg in recent:
                     _text = str(msg.get("text") or "")
                     if len(_text) > 80:
@@ -2142,27 +2448,32 @@ def main(page: ft.Page):
                                 raise Exception(str(res.status))
                         except Exception:
                             log.exception("Не удалось удалить сообщение %s", m_id)
-                            page.snack_bar = ft.SnackBar(ft.Text("Не удалось удалить сообщение")); page.snack_bar.open = True; page.update()
+                            page.snack_bar = snack("Не удалось удалить сообщение"); page.snack_bar.open = True; page.update()
                             return
                         await refresh_panel()
 
-                    rows.append(ft.Row([
-                        ft.Text(f"{msg.get('user', '?')}: {_text}", size=12, expand=True),
-                        ft.IconButton(icon=ft.Icons.DELETE_OUTLINE, icon_color=ft.Colors.RED_400, on_click=lambda e2, f=_delete_message: page.run_task(f, e2)),
-                    ], spacing=5))
+                    rows.append(ft.Container(
+                        content=ft.Row([
+                            ft.Text(f"{msg.get('user', '?')}: {_text}", size=12, color=p["muted"], font_family=FONT_BODY, expand=True),
+                            icon_button(ft.Icons.DELETE_OUTLINE, p, size=30, icon_size=16, color=p["muted"], tooltip="Удалить", on_click=lambda e2, f=_delete_message: page.run_task(f, e2)),
+                        ], spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+                        border_radius=12, bgcolor=p["panel_soft"],
+                    ))
 
                 def close_req(e2):
                     close_panel()
 
                 _admin_w, _admin_h = responsive_dialog_size(page.width, page.height)
-                admin_dialog = ft.AlertDialog(
-                    title=ft.Text("Админ-панель"),
-                    content=ft.Container(
+                admin_dialog = cosmic_dialog(
+                    "Админ-панель",
+                    ft.Container(
                         content=ft.Column(rows, scroll=ft.ScrollMode.AUTO, tight=True, spacing=8),
                         width=_admin_w,
                         height=_admin_h,
                     ),
-                    actions=[ft.TextButton("Закрыть", on_click=close_req)],
+                    p,
+                    actions=[ghost_button("Закрыть", p, on_click=close_req)],
                     inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
                     content_padding=ft.Padding.symmetric(horizontal=8, vertical=8),
                 )
@@ -2170,9 +2481,11 @@ def main(page: ft.Page):
                 admin_dialog.open = True
                 page.update()
 
+
             def open_search_dialog(e):
-                search_input = ft.TextField(label="Введите никнейм", width=250)
-                results_list = ft.Column(spacing=5, scroll=ft.ScrollMode.AUTO, visible=False)
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+                search_input = field(p, label="Введите никнейм", hint_text="Например, yoisssss", expand=True)
+                results_list = ft.Column(spacing=6, scroll=ft.ScrollMode.AUTO, visible=False)
                 
                 def close_search(e):
                     search_dialog.open = False
@@ -2183,6 +2496,28 @@ def main(page: ft.Page):
                     page.update()
                     page.run_task(switch_chat, uid, name)
 
+                def _result_tile(name, on_click):
+                    return ft.Container(
+                        content=ft.Row([
+                            ft.Container(
+                                content=ft.Text((name or "?")[:1].upper(), size=12, weight=ft.FontWeight.W_700, color=p["ink"], font_family=FONT_BODY),
+                                width=34, height=34, border_radius=17, alignment=ft.Alignment(0, 0),
+                                bgcolor=p["panel_hover"], border=ft.Border.all(1, p["line"]),
+                            ),
+                            ft.Column([
+                                ft.Text(name or "Неизвестный", size=14, weight=ft.FontWeight.W_600, color=p["ink"], font_family=FONT_BODY),
+                                ft.Text("Написать в личные", size=11, color=p["soft"], font_family=FONT_BODY),
+                            ], spacing=1, tight=True, expand=True),
+                            ft.Icon(ft.Icons.ARROW_FORWARD, size=16, color=p["muted"]),
+                        ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                        border_radius=14,
+                        bgcolor=p["panel_soft"],
+                        border=ft.Border.all(1, p["line_soft"]),
+                        ink=True,
+                        on_click=on_click,
+                    )
+
                 async def do_search(e):
                     query = search_input.value.strip().lower(); results_list.controls.clear()
                     if not query: results_list.visible = False; page.update(); return
@@ -2191,21 +2526,37 @@ def main(page: ft.Page):
                         if all_users:
                             for uid, data in all_users.items():
                                 if uid != current_uid and query in data.get("display_name", "").lower():
-                                    results_list.controls.append(ft.ListTile(title=ft.Text(data.get("display_name", "Неизвестный")), on_click=lambda e, u=uid, n=data.get("display_name"): start_dm(u, n)))
-                        if not results_list.controls: results_list.controls.append(ft.Text("Ничего не найдено", text_align=ft.TextAlign.CENTER, width=250))
+                                    _name = data.get("display_name", "Неизвестный")
+                                    results_list.controls.append(_result_tile(_name, lambda e, u=uid, n=_name: start_dm(u, n)))
+                        if not results_list.controls:
+                            results_list.controls.append(body_text("Ничего не найдено", p, size=13, color_key="soft", text_align=ft.TextAlign.CENTER))
                         results_list.visible = True
-                    except Exception as ex: results_list.controls.append(ft.Text(f"Ошибка: {ex}")); results_list.visible = True
+                    except Exception as ex:
+                        results_list.controls.append(body_text(f"Ошибка: {ex}", p, size=13, color_key="soft")); results_list.visible = True
                     page.update()
 
-                search_dialog = ft.AlertDialog(title=ft.Text("Поиск"), content=ft.Container(content=ft.Column([search_input, ft.Row([ft.Button("Найти", on_click=lambda e: page.run_task(do_search, e)), ft.TextButton("Закрыть", on_click=close_search)], alignment=ft.MainAxisAlignment.CENTER), ft.Container(content=results_list, padding=ft.Padding.only(top=10))], tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER), width=280), content_padding=ft.Padding.all(15))
-                
+                search_input.on_submit = lambda e: page.run_task(do_search, e)
+                search_dialog = cosmic_dialog(
+                    "Поиск",
+                    ft.Column([
+                        search_input,
+                        ft.Row([
+                            ghost_button("Закрыть", p, on_click=close_search, height=40),
+                            primary_button("Найти", p, on_click=lambda e: page.run_task(do_search, e), height=40),
+                        ], spacing=8, alignment=ft.MainAxisAlignment.END, tight=True),
+                        results_list,
+                    ], tight=True, spacing=10),
+                    p,
+                    width=min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420,
+                )
                 page.overlay.append(search_dialog)
                 search_dialog.open = True
                 page.update()
 
             def open_settings(e):
-                name_field = ft.TextField(label="Новое имя", value=current_name)
-                pass_field = ft.TextField(label="Новый пароль", password=True, can_reveal_password=True)
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+                name_field = field(p, label="Новое имя", value=current_name, expand=True)
+                pass_field = field(p, label="Новый пароль", password=True, can_reveal_password=True, hint_text="Оставьте пустым, чтобы не менять", expand=True)
                 
                 def close_settings(e):
                     settings_dialog.open = False
@@ -2214,30 +2565,46 @@ def main(page: ft.Page):
                 async def save_settings(e):
                     nonlocal current_name
                     try:
-                        if name_field.value.strip():
+                        new_name = name_field.value.strip()
+                        if new_name:
                             # PATCH, чтобы не затереть остальные поля пользователя (email и т.д.)
-                            await patch_req(f"{DB_URL}/users/{current_uid}.json", {"display_name": name_field.value.strip()})
-                            current_name = name_field.value.strip()
+                            await patch_req(f"{DB_URL}/users/{current_uid}.json", {"display_name": new_name})
+                            current_name = new_name
                             session = await load_session()
-                            if session: await save_session(session["token"], session["email"], session["uid"], current_name)
-                            page.snack_bar = ft.SnackBar(ft.Text("Имя обновлено!")); page.snack_bar.open = True
-                        if pass_field.value.strip():
-                            res = await post_req(f"https://identitytoolkit.googleapis.com/v1/accounts:update?key={API_KEY}", {"idToken": user_info['idToken'], "password": pass_field.value.strip()})
-                            if res.status == 200: page.snack_bar = ft.SnackBar(ft.Text("Пароль обновлен!")); page.snack_bar.open = True
-                            else: raise Exception((await res.json()).get("error", {}).get("message", "Ошибка пароля"))
+                            if session:
+                                await save_session(session.get("token"), session.get("email", current_email), session.get("uid", current_uid), current_name)
+                            page.snack_bar = snack("Имя обновлено"); page.snack_bar.open = True
+                        new_pass = pass_field.value.strip()
+                        if new_pass:
+                            res = await post_req(f"https://identitytoolkit.googleapis.com/v1/accounts:update?key={API_KEY}", {"idToken": user_info['idToken'], "password": new_pass})
+                            if res.status == 200:
+                                page.snack_bar = snack("Пароль обновлен"); page.snack_bar.open = True
+                            else:
+                                err = ""
+                                try: err = ((await res.json()).get("error") or {}).get("message", "")
+                                except Exception as ex: log.debug("save_settings: тело ошибки не JSON: %s", ex)
+                                raise Exception(err or "Не удалось обновить пароль")
                     except Exception as ex:
                         log.exception("save_settings failed")
-                        page.snack_bar = ft.SnackBar(ft.Text(f"Ошибка: {ex}")); page.snack_bar.open = True
+                        page.snack_bar = snack(f"Ошибка сохранения: {ex}"); page.snack_bar.open = True
                     settings_dialog.open = False
                     page.update()
                     await load_chats_sidebar()
 
-                settings_dialog = ft.AlertDialog(
-                    title=ft.Text("Настройки"),
-                    content=ft.Column([name_field, pass_field], tight=True, spacing=15),
-                    actions=[ft.TextButton("Закрыть", on_click=close_settings), ft.Button("Сохранить", on_click=lambda e: page.run_task(save_settings, e))]
+                settings_dialog = cosmic_dialog(
+                    "Настройки",
+                    ft.Column([
+                        body_text("Профиль и безопасность аккаунта.", p, size=13, color_key="soft"),
+                        name_field,
+                        pass_field,
+                    ], tight=True, spacing=10),
+                    p,
+                    width=min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420,
+                    actions=[
+                        ghost_button("Закрыть", p, on_click=close_settings),
+                        primary_button("Сохранить", p, on_click=lambda e: page.run_task(save_settings, e)),
+                    ],
                 )
-                
                 page.overlay.append(settings_dialog)
                 settings_dialog.open = True
                 page.update()
@@ -2251,7 +2618,7 @@ def main(page: ft.Page):
                     chat_list.controls.clear()
                 except Exception:
                     log.exception("Не удалось очистить историю")
-                    page.snack_bar = ft.SnackBar(ft.Text("Не удалось очистить историю. Проверьте интернет.")); page.snack_bar.open = True
+                    page.snack_bar = snack("Не удалось очистить историю. Проверьте интернет."); page.snack_bar.open = True
                 page.update()
 
             def open_clear_dialog(e):
@@ -2262,15 +2629,33 @@ def main(page: ft.Page):
                 clear_dialog.open = False
                 page.update()
 
-            clear_dialog = ft.AlertDialog(
-                title=ft.Text("Вы точно хотите очистить переписку с этим пользователем?"),
-                actions=[ft.Button("Удалить", on_click=do_clear_history, bgcolor=ft.Colors.RED_400, color="white"), ft.TextButton("Отмена", on_click=close_clear_dialog)],
+            clear_dialog = cosmic_dialog(
+                "Очистить переписку?",
+                ft.Column([
+                    body_text("Вы точно хотите очистить переписку с этим пользователем?", p, size=14),
+                    body_text("История личного диалога будет удалена без возможности восстановления.", p, size=12, color_key="soft"),
+                ], tight=True, spacing=6),
+                p,
+                actions=[
+                    ghost_button("Отмена", p, on_click=close_clear_dialog),
+                    primary_button("Удалить", p, on_click=do_clear_history),
+                ],
             )
             page.overlay.append(clear_dialog)
 
-            clear_menu_button = ft.PopupMenuButton(icon=ft.Icons.MORE_VERT, visible=False, items=[ft.PopupMenuItem(content=ft.Text("Очистить историю"), on_click=open_clear_dialog)])
+            clear_menu_button = ft.PopupMenuButton(
+                icon=ft.Icons.MORE_HORIZ,
+                icon_size=20,
+                icon_color=p["ink"],
+                width=38, height=38,
+                tooltip="Ещё",
+                visible=False,
+                style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(p["ink"], 0.08)),
+                items=[ft.PopupMenuItem(content=ft.Text("Очистить историю"), on_click=open_clear_dialog)],
+            )
 
             async def show_chat_info(e):
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
                 title = active_chat_title.value or "Чат"
                 try: users_map = await (await get_req(f"{DB_URL}/users.json")).json() or {}
                 except Exception: users_map = {}
@@ -2278,19 +2663,61 @@ def main(page: ft.Page):
                     participants = list(users_map.items())
                 else:
                     participants = [(current_uid, {"display_name": current_name, "email": current_email}), (active_chat_id, users_map.get(active_chat_id) or {})]
-                _tc = "#FFFFFF" if page.theme_mode == ft.ThemeMode.DARK else "#2D3748"
-                _sc = "#8B9BB4" if page.theme_mode == ft.ThemeMode.DARK else "#6B7280"
+
+                def _info_avatar(label, size=36):
+                    return ft.Container(
+                        content=ft.Text(
+                            (label or "?")[:1].upper() or "?",
+                            size=max(11, size // 3), weight=ft.FontWeight.W_700,
+                            color=p["ink"], font_family=FONT_BODY,
+                        ),
+                        width=size, height=size, border_radius=size // 2,
+                        alignment=ft.Alignment(0, 0),
+                        bgcolor=p["panel_hover"], border=ft.Border.all(1, p["line"]),
+                    )
+
                 def user_row(uid, u):
                     name = ((u or {}).get("display_name") or "Неизвестный")
-                    _row = [ft.Text(name, size=16, color=_tc)]
-                    if uid in verified_uids: _row.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
-                    if uid == current_uid: _row.append(ft.Text("(вы)", size=13, color=_sc))
-                    return ft.ListTile(leading=ft.CircleAvatar(content=ft.Text(name[0].upper() if name else "?", color="#FFFFFF", weight=ft.FontWeight.BOLD), radius=18), title=ft.Row(_row, spacing=6))
+                    _row = [ft.Text(name, size=14, weight=ft.FontWeight.W_600, color=p["ink"], font_family=FONT_BODY, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)]
+                    if uid in verified_uids:
+                        _row.append(ft.Image(src=VERIFIED_BADGE_B64, width=14, height=14))
+                    if uid == current_uid:
+                        _row.append(ft.Text("(вы)", size=12, color=p["soft"], font_family=FONT_BODY))
+                    return ft.Container(
+                        content=ft.Row([
+                            _info_avatar(name, 36),
+                            ft.Row(_row, spacing=6, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True, expand=True),
+                        ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                        margin=ft.Margin.symmetric(vertical=3),
+                        border_radius=16, bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line_soft"]),
+                    )
+
                 chat_area.content = ft.Column([
-                    ft.Container(content=ft.Row([ft.IconButton(icon=ft.Icons.ARROW_BACK, on_click=close_chat_info)]), padding=10),
-                    ft.Container(content=ft.Column([ft.CircleAvatar(content=ft.Text(title[0].upper() if title else "?", size=36, weight=ft.FontWeight.BOLD, color="#FFFFFF"), radius=44), ft.Container(height=10), ft.Text(title, size=22, weight=ft.FontWeight.BOLD, color=_tc), ft.Text(f"{len(participants)} участников", size=14, color=_sc)], horizontal_alignment=ft.CrossAxisAlignment.CENTER), alignment=ft.Alignment.CENTER),
-                    ft.Container(height=10),
-                    ft.ListView(controls=[user_row(u, d) for u, d in participants], expand=True)
+                    ft.Container(
+                        content=ft.Row([
+                            icon_button(ft.Icons.ARROW_BACK, p, tooltip="Назад", on_click=close_chat_info),
+                            ft.Text("Информация о чате", size=14, weight=ft.FontWeight.W_600, color=p["ink"], font_family=FONT_BODY),
+                        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                        bgcolor=p["header"],
+                        border=ft.Border.only(bottom=ft.BorderSide(1, p["line"])),
+                    ),
+                    ft.Container(
+                        content=ft.Column([
+                            _info_avatar(title, 76),
+                            ft.Container(height=2),
+                            display_text(title, p, size=22, text_align=ft.TextAlign.CENTER),
+                            body_text(f"{len(participants)} участников", p, size=13, color_key="soft", text_align=ft.TextAlign.CENTER),
+                        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=6, tight=True),
+                        alignment=ft.Alignment(0, 0),
+                        padding=ft.Padding.symmetric(vertical=22, horizontal=20),
+                    ),
+                    ft.Container(
+                        content=ft.Text("УЧАСТНИКИ", size=10, color=p["soft"], weight=ft.FontWeight.W_600, font_family=FONT_BODY, style=ft.TextStyle(letter_spacing=1.3)),
+                        padding=ft.Padding.only(left=22, right=20, bottom=4),
+                    ),
+                    ft.ListView(controls=[user_row(u, d) for u, d in participants], expand=True, padding=ft.Padding.symmetric(horizontal=14)),
                 ], expand=True)
                 page.update()
 
@@ -2298,12 +2725,43 @@ def main(page: ft.Page):
                 chat_area.content = chat_view
                 page.update()
 
-            menu_button = ft.IconButton(icon=ft.Icons.MENU, tooltip="Меню", on_click=toggle_sidebar)
+            chat_header = ft.Container(
+                content=ft.Row([
+                    icon_button(ft.Icons.MENU, p, tooltip="Меню", on_click=toggle_sidebar),
+                    ft.Container(
+                        content=ft.Column([
+                            ft.Text("AIVA · ЧАТ", size=9, color=p["soft"], weight=ft.FontWeight.W_600, font_family=FONT_BODY, style=ft.TextStyle(letter_spacing=1.4)),
+                            ft.Row([active_chat_title, ft.Icon(ft.Icons.EXPAND_MORE, size=16, color=p["soft"])], spacing=2, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                        ], spacing=0, tight=True, expand=True),
+                        expand=True,
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+                        border_radius=16,
+                        ink=True,
+                        on_click=lambda e: page.run_task(show_chat_info, e),
+                    ),
+                    clear_menu_button,
+                ], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                bgcolor=p["header"],
+                border=ft.Border.only(bottom=ft.BorderSide(1, p["line"])),
+            )
+            composer_bar = ft.Container(
+                content=ft.Column([
+                    reply_bar, image_preview, sticker_preview, file_preview, video_preview,
+                    ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                ], spacing=6, tight=True),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=10),
+                margin=ft.Margin.only(left=12, right=12, top=4, bottom=12),
+                bgcolor=p["composer"],
+                border=ft.Border.all(1, p["line"]),
+                border_radius=24,
+                shadow=ft.BoxShadow(blur_radius=24, offset=ft.Offset(0, 6), color=rgba("#000000", 0.24 if page.theme_mode == ft.ThemeMode.DARK else 0.08)),
+            )
             chat_view = ft.Column([
-                ft.Container(content=ft.Row([menu_button, ft.Container(content=active_chat_title, expand=True, on_click=lambda e: page.run_task(show_chat_info, e)), clear_menu_button]), padding=10, bgcolor=ft.Colors.with_opacity(0.05, ft.Colors.WHITE) if page.theme_mode == ft.ThemeMode.DARK else ft.Colors.with_opacity(0.05, ft.Colors.BLACK)),
+                chat_header,
                 chat_list,
-                ft.Container(content=ft.Column([reply_bar, image_preview, sticker_preview, file_preview, video_preview, ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button])], spacing=4, tight=True), padding=10)
-            ], expand=True)
+                composer_bar,
+            ], expand=True, spacing=0)
             chat_area.content = chat_view
 
             page.add(ft.Stack([chat_area, scrim, sidebar_container], expand=True))
@@ -2314,7 +2772,9 @@ def main(page: ft.Page):
             apply_layout(update=False)
             page.update()
             start_presence()
-            page.run_task(switch_chat, "global", "Общий чат")
+            _init_chat = pending_initial_chat or ("global", "Общий чат")
+            pending_initial_chat = None
+            page.run_task(switch_chat, _init_chat[0], _init_chat[1])
             notify_state["watch_token"] += 1
             page.run_task(notifications_watch, notify_state["session"], notify_state["watch_token"])
         except Exception as ex:

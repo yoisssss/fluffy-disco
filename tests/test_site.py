@@ -264,7 +264,7 @@ def test_features_releases_and_footer_match_the_brief():
     assert "GitHub Pages" in by_title["Сайт"].text()
 
     all_text = root.text()
-    assert "beta-0.3.0" in all_text
+    assert "beta-0.4.0" in all_text
     assert "beta-0.2.b" not in all_text
     assert "Актуальный релиз" in all_text
     assert any(
