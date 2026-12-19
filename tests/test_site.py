@@ -10,8 +10,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 SITE_URL = "http://aiva.strangled.net/"
-PAGES_LANDING_URL = "https://levminecraft.github.io/fluffy-disco/site/"
-LATEST = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/"
+WEB_APP_URL = "https://yoisssss.github.io/fluffy-disco/"
+PAGES_LANDING_URL = "https://yoisssss.github.io/fluffy-disco/site/"
+LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
 
 VOID_TAGS = {
     "area",
@@ -258,13 +259,18 @@ def test_features_releases_and_footer_match_the_brief():
 
     assert by_title["Android"].attrs["href"] == LATEST + "messenger.apk"
     assert ".apk" in by_title["Android"].text()
-    assert by_title["Сайт"].attrs["href"] == SITE_URL
+    assert by_title["Сайт"].attrs["href"] == WEB_APP_URL
     assert "PWA" in by_title["Сайт"].text()
-    assert "aiva.strangled.net" in by_title["Сайт"].text()
+    assert "GitHub Pages" in by_title["Сайт"].text()
 
     all_text = root.text()
     assert "beta-0.3.0" in all_text
     assert "beta-0.2.b" not in all_text
+    assert "Актуальный релиз" in all_text
+    assert any(
+        link.attrs.get("href", "").endswith("/releases/latest")
+        for link in releases.find_all("a")
+    )
     assert "сделан by yoisss" in all_text
     footer = root.find("footer", cls="footer")
     assert "сделан by yoisss" in footer.text()
@@ -299,7 +305,7 @@ def test_ios_dialog_explains_esign_and_offers_pwa_alternative():
     assert ios_download.attrs["href"] == LATEST + "aiva-ios.ipa"
     assert "btn--ghost" in ios_download.classes
     web_link = node_by_text(actions.find_all("a"), "Открыть веб-версию")
-    assert web_link.attrs["href"] == SITE_URL
+    assert web_link.attrs["href"] == WEB_APP_URL
     assert "btn--light" in web_link.classes
     assert actions not in body.children
     assert "ios-dialog__fine" in body.find("p", cls="ios-dialog__fine").classes

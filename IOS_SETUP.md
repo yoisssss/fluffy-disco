@@ -19,11 +19,11 @@ Android-сборка APK остаётся без изменений (`.github/wo
 Постоянная ссылка на IPA из последнего релиза:
 
 ```
-https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-ios.ipa
+https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa
 ```
 
 Ссылка на конкретную сборку:
-`https://github.com/LevMinecraft/fluffy-disco/releases/download/v143/aiva-ios.ipa`
+`https://github.com/yoisssss/fluffy-disco/releases/download/v143/aiva-ios.ipa`
 (номер релиза меняется с каждой сборкой).
 
 ### Как установить неподписанный IPA на iPhone
@@ -66,7 +66,7 @@ workflow их не читает и подпись не выполняет. Пр�
 ## PWA и ярлык сайта на iPhone
 
 `.github/workflows/deploy-web.yml` собирает веб-версию и публикует её на
-GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`. Публичный адрес
+GitHub Pages: `https://yoisssss.github.io/fluffy-disco/`. Публичный адрес
 сайта — <http://aiva.strangled.net/> (FreeDNS-фреймсет, который открывает
 веб-версию с GitHub Pages; лендинг на GitHub Pages — `/fluffy-disco/site/`).
 
@@ -86,7 +86,7 @@ GitHub Pages: `https://levminecraft.github.io/fluffy-disco/`. Публичный
 Как добавить ярлык на iPhone:
 
 1. Открыть веб-версию в **Safari**: `http://aiva.strangled.net/` (или
-   напрямую `https://levminecraft.github.io/fluffy-disco/`).
+   напрямую `https://yoisssss.github.io/fluffy-disco/`).
 2. Нажать **Поделиться** → **На экран «Домой»**.
 3. Оставить имя **Aiva** и нажать **Добавить**.
 

@@ -423,6 +423,18 @@ code {
   font-weight: 700;
 }
 
+.releases__current {
+  margin: 10px auto 0;
+  color: var(--soft);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.releases__current a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
 /* Hero */
 
 .hero {

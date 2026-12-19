@@ -133,7 +133,7 @@ def build_portable(
             "--file-version",
             app_version_numeric,
             "--company-name",
-            "LevMinecraft",
+            "yoisssss",
             "--copyright",
             "Aiva Messenger by yoisss",
         ]

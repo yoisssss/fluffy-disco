@@ -26,11 +26,11 @@ workflow `.github/workflows/build-windows.yml`, а также запускает
 Постоянная ссылка на портативный EXE из последнего релиза:
 
 ```
-https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-windows.exe
+https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe
 ```
 
 Ссылка на конкретную сборку:
-`https://github.com/LevMinecraft/fluffy-disco/releases/download/v149/aiva-windows.exe`
+`https://github.com/yoisssss/fluffy-disco/releases/download/v149/aiva-windows.exe`
 (номер релиза меняется с каждой сборкой).
 
 ## Запуск на Windows

@@ -798,6 +798,7 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
     assert cmd[cmd.index("--product-version") + 1] == "beta-0.3.0"
     assert cmd[cmd.index("--file-version") + 1] == "0.3.0.0"
+    assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
     assert cwd and "aiva-win-icon-" in Path(cwd).name
@@ -806,7 +807,7 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
 def test_windows_client_uses_portable_exe_for_updates():
     text = (Path(__file__).resolve().parents[1] / "src" / "main.py").read_text(encoding="utf-8")
     for snippet in (
-        'WINDOWS_UPDATE_URL = "https://github.com/LevMinecraft/fluffy-disco/releases/latest/download/aiva-windows.exe"',
+        'WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"',
         "def is_windows():",
         'update_filename = "aiva_update.exe" if is_win else "aiva_update.apk"',
         "os.startfile(_dl_path)",

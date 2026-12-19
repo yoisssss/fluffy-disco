@@ -5,11 +5,12 @@
 
 ## Адреса
 
-- Публичный адрес сайта: <http://aiva.strangled.net/> (сейчас FreeDNS-фреймсет:
+- Публичный адрес сайта: <http://aiva.strangled.net/> (FreeDNS-фреймсет:
   корень открывает веб-версию с GitHub Pages, `/site/` — лендинг; HTTPS на
-  `aiva.strangled.net` не работает, только `http://`).
-- Веб-приложение (PWA) на GitHub Pages: <https://levminecraft.github.io/fluffy-disco/>
-- Лендинг на GitHub Pages: <https://levminecraft.github.io/fluffy-disco/site/>
+  `aiva.strangled.net` не работает, только `http://`). После смены ника
+  цель фреймсета нужно обновить на новый GitHub Pages URL.
+- Веб-приложение (PWA) на GitHub Pages: <https://yoisssss.github.io/fluffy-disco/>
+- Лендинг на GitHub Pages: <https://yoisssss.github.io/fluffy-disco/site/>
 
 ## Что есть на странице
 
@@ -26,15 +27,15 @@
 - Первый экран с названием **Aiva**, коротким описанием и кнопкой «Скачать».
 - Блок «Возможности» из четырёх карточек: чаты, фото/видео/файлы, стикеры и
   реакции, уведомления и присутствие.
-- Актуальная версия — `beta-0.3.0` (бейдж в первом экране, блок релизов и
-  подвал). В `canonical` и `og:url` указан `http://aiva.strangled.net/`;
-  `og:image` оставлен прямым URL GitHub Pages, потому что кастомный домен
-  отдаёт фреймсет даже для путей к ассетам.
+- Актуальная версия — `beta-0.3.0`, актуальный релиз — `v150` (бейдж в первом
+  экране, блок релизов и подвал). В `canonical` и `og:url` указан
+  `http://aiva.strangled.net/`; `og:image` оставлен прямым URL GitHub Pages,
+  потому что кастомный домен отдаёт фреймсет даже для путей к ассетам.
 - Блок «Релизы»: Windows (портативный однофайловый `.exe` без установки и
   мастера установки, с предупреждением о SmartScreen и подписи кода), iPhone
   (`.ipa`), Android (`.apk`) и «Сайт» (веб-версия / PWA на
-  `http://aiva.strangled.net/`). Ссылки на файлы ведут на последний релиз
-  GitHub.
+  `https://yoisssss.github.io/fluffy-disco/`). Ссылки на файлы ведут на
+  последний релиз GitHub.
 - Кнопки «Скачать» в шапке и на первом экране прокручивают к `#releases`;
   скачивание начинается только из карточек релизов.
 - Кнопка iPhone открывает предупреждение: `.ipa` нужно самостоятельно
