@@ -10,7 +10,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 SITE_URL = "http://aiva.strangled.net/"
-WEB_APP_URL = "https://yoisssss.github.io/fluffy-disco/"
+WEB_APP_URL = "http://aiva.strangled.net/"
 PAGES_LANDING_URL = "https://yoisssss.github.io/fluffy-disco/site/"
 LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
 
@@ -261,7 +261,7 @@ def test_features_releases_and_footer_match_the_brief():
     assert ".apk" in by_title["Android"].text()
     assert by_title["Сайт"].attrs["href"] == WEB_APP_URL
     assert "PWA" in by_title["Сайт"].text()
-    assert "GitHub Pages" in by_title["Сайт"].text()
+    assert "aiva.strangled.net" in by_title["Сайт"].text()
 
     all_text = root.text()
     assert "beta-0.4.0" in all_text
