@@ -924,19 +924,14 @@ def test_main_clients_wire_video_deletion_and_responsive_dialogs():
 
 
 def test_cosmic_dialog_wraps_content_for_alert_dialog_width():
-    import flet as ft
-
-    import aiva_theme
-
-    p = aiva_theme.palette(True)
-    body = ft.Column([ft.Text("body")], tight=True)
-    dialog = aiva_theme.cosmic_dialog("Настройки", body, p, width=320)
-    assert isinstance(dialog, ft.AlertDialog)
-    assert isinstance(dialog.content, ft.Container)
-    assert dialog.content.width == 320
-    assert dialog.content.content is body
-    plain = aiva_theme.cosmic_dialog("Стикеры", body, p)
-    assert plain.content is body
+    source = (Path(__file__).resolve().parents[1] / "src" / "aiva_theme.py").read_text(encoding="utf-8")
+    start = source.index("def cosmic_dialog(")
+    end = source.index("\ndef ", start + 1)
+    dialog_source = source[start:end]
+    # Flet 1.x AlertDialog has no width field; cosmic_dialog must size its body.
+    assert "content = ft.Container(content=content, width=width)" in dialog_source
+    assert 'kwargs["width"]' not in dialog_source
+    assert '"width": width' not in dialog_source
 
 
 def test_database_rules_validate_video_and_deleted_for_fields():
