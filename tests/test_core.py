@@ -72,6 +72,7 @@ from aiva_core import (  # noqa: E402
     version_tuple,
     video_download_data,
     video_download_filename,
+    video_playback_cache_name,
     visible_messages_for,
     with_auth_param,
 )
@@ -89,8 +90,8 @@ DB = "https://example.firebaseio.com"
         ("beta-0.2.b", "beta-0.2.9"),
         ("beta-0.3.0", "beta-0.2.b"),
         ("beta-0.3.0", "beta-0.2.9"),
-        ("beta-0.4.1", "beta-0.3.9"),
-        ("beta-0.4.1", "beta-0.3.a"),
+        ("beta-0.4.2", "beta-0.4.1"),
+        ("beta-0.4.2", "beta-0.3.a"),
         ("beta-0.2.a", "beta-0.2.9"),
         ("beta-0.2.b", "beta-0.2.a"),
     ],
@@ -693,18 +694,28 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_4_1():
+def test_current_release_version_is_beta_0_4_2():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.4.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.4.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.4.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.4.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.4.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.4.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.4.1 -> 0.4.1" in ios_workflow
+    assert "beta-0.4.2 -> 0.4.2" in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.4.1" in ios_docs
-    assert "`beta-0.4.1` → `0.4.1`" in ios_docs
+    assert "CFBundleShortVersionString = 0.4.2" in ios_docs
+    assert "`beta-0.4.2` → `0.4.2`" in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
+
+
+def test_video_extension_is_declared_for_all_builds():
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"flet-video==1.1.4"' in pyproject
+    for workflow_name in ("build.yml", "build-ios.yml", "build-windows.yml", "deploy-web.yml"):
+        workflow = (root / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+        assert "flet-video==1.1.4" in workflow, workflow_name
+        assert "pip install" in workflow, workflow_name
 
 
 def test_windows_portable_build_and_release_workflow():
@@ -716,7 +727,7 @@ def test_windows_portable_build_and_release_workflow():
     workflow = (root / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
     for snippet in (
         "runs-on: windows-latest",
-        'python -m pip install "flet[all]" pyinstaller',
+        'python -m pip install "flet[all]" pyinstaller flet-notifications flet-video==1.1.4',
         "python tools/package_windows.py --out-dir build/windows-portable",
         "build/windows-portable/aiva-windows.exe",
         "--self-test",
@@ -738,7 +749,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.4.1",
+        "beta-0.4.2",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -763,7 +774,7 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert spec.loader is not None
     spec.loader.exec_module(module)
     assert module.numeric_version("beta-0.2.b") == "0.2.11.0"
-    assert module.numeric_version("beta-0.4.1") == "0.4.1.0"
+    assert module.numeric_version("beta-0.4.2") == "0.4.2.0"
     assert module.numeric_version("beta-0.3.a") == "0.3.10.0"
     assert module.numeric_version("1.2.3") == "1.2.3.0"
     with pytest.raises(ValueError):
@@ -799,8 +810,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.4.1"
-    assert cmd[cmd.index("--file-version") + 1] == "0.4.1.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.4.2"
+    assert cmd[cmd.index("--file-version") + 1] == "0.4.2.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -838,6 +849,22 @@ def test_video_helpers_round_trip_and_names():
     assert guess_video_mime("movie.mov") == "video/quicktime"
     assert guess_video_mime("movie.bin", "video/mp4") == "video/mp4"
     assert guess_video_mime("movie.bin") == "video/mp4"
+
+
+def test_video_playback_cache_name_is_stable_and_safe():
+    raw = b"\x00\x00\x00\x18ftypmp42" + b"b" * 96
+    mp4 = make_video_payload(raw, "clip.mp4", "video/mp4")
+    name = video_playback_cache_name(mp4)
+    assert name == video_playback_cache_name(mp4)
+    assert name and name.endswith(".mp4")
+    assert name[:-4].isalnum() and name[:-4] == name[:-4].lower()
+    assert len(name[:-4]) == 40
+    renamed = make_video_payload(raw, "other.mp4", "video/mp4")
+    assert video_playback_cache_name(renamed) == name
+    webm = make_video_payload(b"webm-bytes", "clip.webm", "video/webm")
+    assert video_playback_cache_name(webm).endswith(".webm")
+    assert video_playback_cache_name({"name": "broken"}) is None
+    assert video_playback_cache_name({**mp4, "size": len(raw) + 1}) is None
 
 
 def test_video_helpers_reject_invalid_payloads():
@@ -892,6 +919,45 @@ def test_responsive_dialog_size_fits_narrow_screens():
     assert responsive_dialog_size(1200, 900) == (460, 520)
     assert responsive_dialog_size(None, None) == (296, 440)
     assert responsive_dialog_size(200, 300) == (240, 240)
+
+
+def test_main_clients_render_inline_video_player_with_cosmic_controls():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        for snippet in (
+            "import flet_video as ftv",
+            "ftv.Video(",
+            "ftv.VideoMedia(resource=video_source)",
+            "ftv.AdaptiveVideoControls(",
+            "ftv.MaterialVideoControls(",
+            "ftv.MaterialDesktopVideoControls(",
+            "button_bar_button_color=INK",
+            "seek_bar_position_color=INK",
+            "seek_bar_thumb_color=INK",
+            "volume_bar_active_color=INK",
+            "autoplay=False",
+            'fill_color="#000000"',
+            'tooltip="Скачать видео"',
+            "video_card_width",
+            "rendered_ids",
+            "rendered_sigs",
+        ):
+            assert snippet in text, (name, snippet)
+    main_text = (root / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        "def _video_playback_source(",
+        "video_playback_cache_name(video_raw)",
+        "FLET_APP_STORAGE_CACHE",
+        "FLET_APP_STORAGE_TEMP",
+        "os.replace(temp_path, path)",
+        "def _prune_video_cache(",
+        "video_source = _video_playback_source(video_info)",
+    ):
+        assert snippet in main_text, snippet
+    web_text = (root / "main_web.py").read_text(encoding="utf-8")
+    assert 'video_source = video_info["data"]' in web_text
+    assert "_video_playback_source" not in web_text
 
 
 def test_main_clients_wire_video_deletion_and_responsive_dialogs():
