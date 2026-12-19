@@ -1146,3 +1146,20 @@ altstore сертификат хз какой, и да публикацию ipa 
 - `/settings/version` в Firebase обновлён через REST `PUT` (200): `beta-0.4.0` → `beta-0.4.1`, чтение подтвердило `beta-0.4.1`; правила RTDB не менялись;
 - лендинг `https://yoisssss.github.io/fluffy-disco/site/` отвечает 200, содержит `beta-0.4.1` и `v154`, без `v152`/`v153`; проверен в браузере без ошибок консоли; `http://aiva.strangled.net/` отвечает 200;
 - локальные проверки: `compileall`, `ruff`, `pytest` — 128 passed, `node --check site/app.js`, `git diff --check`; `cosmic_dialog` с `width=320` локально создаёт `AlertDialog` без ошибки.
+
+### Пользователь
+Нужно, чтобы видео в мессенджере Aiva нормально воспроизводились прямо в приложении на Android, iOS, Windows и в веб-версии, а не только скачивались; выпусти `beta-0.4.2`.
+
+### opencode (deepseek)
+Сделал встроенное воспроизведение видео и выпустил `beta-0.4.2`:
+- версия поднята до `beta-0.4.2` в `pyproject.toml`, `APP_VERSION` в `src/main.py` и `src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, `SITE.md`, комментарии `build-ios.yml`, тестах и лендинге; актуальный релиз на сайте — `v155`;
+- добавлена зависимость `flet-video==1.1.4` (официальное расширение Flet с `media_kit`) в `pyproject.toml` и явная установка во всех сборочных workflow (`build.yml`, `build-ios.yml`, `build-windows.yml`, `deploy-web.yml`);
+- в `src/main.py` и `src/main_web.py` добавлен встроенный видеоплеер `ftv.Video` с монохромными контролами `AdaptiveVideoControls` / `MaterialVideoControls` / `MaterialDesktopVideoControls` в палитре `src/aiva_theme.py`; импорт `flet_video` защищён `try/except`, при недоступности плеера остаётся строка метаданных с кнопкой скачивания;
+- нативное приложение декодирует видео из payload и кэширует его по стабильному SHA-256 имени в отдельном каталоге `aiva_video` (`FLET_APP_STORAGE_CACHE` → `FLET_APP_STORAGE_TEMP` → `tempfile`) с атомарной записью и очисткой старых файлов (>7 дней или >64 МБ); в `src/aiva_core.py` вынесены `VIDEO_MIME_EXTENSIONS` и `video_playback_cache_name`; веб-версия передаёт `data:` URL напрямую в `media_kit`;
+- обновление сообщений в обоих клиентах сделано инкрементальным (`rendered_ids`/`rendered_sigs`), чтобы опрос и `page.update()` не пересоздавали существующие плееры и не сбрасывали воспроизведение;
+- добавлены тесты на версию, наличие зависимости во всех workflow, встроенный плеер с монохромными контролами и стабильное безопасное имя кэша; локально: `compileall`, `ruff`, `pytest` — 131 passed, `node --check site/app.js`, `git diff --check`; проверен кэш нативного плеера на реальном MP4 и `ffprobe` (1.0 с);
+- коммит `6c27fcc` запушен в `main`; GitHub Actions: `Build Android APK` #155 (`50505732795`), `Build iOS IPA` #19 (`50505732730`), `Build Windows EXE` #7 (`50505732723`), `Deploy Web to GitHub Pages` #128 (`50505732751`) — success;
+- релиз `v155` (2026-12-19T15:43:31Z, https://github.com/yoisssss/fluffy-disco/releases/tag/v155) содержит `aiva-windows.exe` (77 814 406 байт), `messenger.apk` (94 903 352 байта) и `aiva-ios.ipa` (51 030 608 байт); ссылки `releases/latest/download/...` отвечают 200 с ожидаемыми типами;
+- проверка артефактов: Windows EXE — `ProductName=Aiva`, `CompanyName=yoisssss`, `ProductVersion=beta-0.4.2`, `FileVersion=0.4.2.0`, `--self-test` успешен; iOS IPA — `CFBundleShortVersionString=0.4.2`, `CFBundleVersion=19`, внутри есть `flet_video-1.1.4` и media-фреймворки `media_kit_video` / `media_kit_libs_ios_video` / `Mpv`; Android APK — `lib/arm64-v8a/libmpv.so` и `flet_video 1.1.4` в `sitepackages.zip`;
+- `/settings/version` в Firebase обновлён через REST `PUT` (200): `beta-0.4.1` → `beta-0.4.2`, чтение подтвердило `beta-0.4.2`; правила RTDB не менялись;
+- лендинг `https://yoisssss.github.io/fluffy-disco/site/` отвечает 200, содержит `beta-0.4.2` и `v155`, без `v152`/`v153`/`v154`; в Playwright на 1440×900 и 390×844 нет ошибок консоли/страницы, неуспешных запросов и горизонтальной прокрутки, ссылки ведут на `releases/latest/download`; `http://aiva.strangled.net/` отвечает 200 (FreeDNS-фреймсет).
