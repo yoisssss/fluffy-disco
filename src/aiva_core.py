@@ -13,7 +13,9 @@ import io
 import json
 import mimetypes
 import re
+import threading
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -1239,6 +1241,194 @@ def verify_sha256_file(path: str, expected: Any) -> bool:
     except OSError:
         return False
     return actual == expected_hex
+
+
+UPDATE_PARALLEL_THREADS = 8
+UPDATE_PARALLEL_MIN_BYTES = 4 * 1024 * 1024
+UPDATE_PARALLEL_CHUNK_SIZE = 256 * 1024
+CONTENT_RANGE_RE = re.compile(r"bytes\s+(\d+)-(\d+)/(\d+)", re.IGNORECASE)
+
+
+class UpdateDownloadError(Exception):
+    """Ошибка многопоточной загрузки обновления с машиночитаемым кодом."""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def parse_content_range(value: Any) -> tuple[int, int, int] | None:
+    """Разбирает ``Content-Range: bytes start-end/total`` в кортеж чисел."""
+    if not isinstance(value, str):
+        return None
+    match = CONTENT_RANGE_RE.fullmatch(value.strip())
+    if not match:
+        return None
+    try:
+        start, end, total = (int(group) for group in match.groups())
+    except ValueError:
+        return None
+    if total <= 0 or start < 0 or end < start or end >= total:
+        return None
+    return start, end, total
+
+
+def plan_parallel_ranges(
+    total: Any,
+    parts: Any = UPDATE_PARALLEL_THREADS,
+    min_segment: Any = UPDATE_PARALLEL_MIN_BYTES,
+) -> list[tuple[int, int]]:
+    """Делит файл на непересекающиеся диапазоны ``(start, end)`` включительно."""
+    if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
+        return []
+    if isinstance(parts, bool) or not isinstance(parts, int) or parts <= 0:
+        return []
+    if isinstance(min_segment, bool) or not isinstance(min_segment, int) or min_segment <= 0:
+        min_segment = 1
+    count = min(parts, max(1, total // min_segment))
+    if count <= 1:
+        return [(0, total - 1)]
+    base, extra = divmod(total, count)
+    ranges: list[tuple[int, int]] = []
+    start = 0
+    for index in range(count):
+        size = base + (1 if index < extra else 0)
+        end = start + size - 1
+        ranges.append((start, end))
+        start = end + 1
+    return ranges
+
+
+def download_parallel_ranges(
+    open_get: Any,
+    dest_path: str,
+    total: int,
+    ranges: list[tuple[int, int]],
+    *,
+    chunk_size: int = UPDATE_PARALLEL_CHUNK_SIZE,
+    cancel_event: Any = None,
+    on_progress: Any = None,
+    max_bytes: int = 0,
+) -> None:
+    """Скачивает диапазоны файла параллельно и пишет их в ``dest_path``.
+
+    ``open_get(headers)`` должен вернуть контекстный HTTP-ответ на GET с
+    ``Range``. Файл заранее ограничен размером ``total``; при ошибке любого
+    потока остальные останавливаются, а вызывающий код удаляет файл.
+    """
+    if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
+        raise UpdateDownloadError("invalid_range")
+    if isinstance(max_bytes, int) and max_bytes > 0 and total > max_bytes:
+        raise UpdateDownloadError("too_large")
+    if not isinstance(chunk_size, int) or chunk_size <= 0:
+        chunk_size = UPDATE_PARALLEL_CHUNK_SIZE
+    if not ranges:
+        raise UpdateDownloadError("invalid_range")
+    expected_start = 0
+    for start, end in ranges:
+        if start != expected_start or end < start or end >= total:
+            raise UpdateDownloadError("invalid_range")
+        expected_start = end + 1
+    if expected_start != total:
+        raise UpdateDownloadError("invalid_range")
+    try:
+        with open(dest_path, "wb") as handle:
+            handle.truncate(total)
+    except OSError as exc:
+        raise UpdateDownloadError("io") from exc
+
+    cancel = cancel_event if cancel_event is not None else threading.Event()
+    stop = threading.Event()
+    lock = threading.Lock()
+    written_total = 0
+    first_error: list[UpdateDownloadError] = []
+
+    def fail(exc: UpdateDownloadError) -> None:
+        with lock:
+            if not first_error:
+                first_error.append(exc)
+                stop.set()
+
+    def add_written(amount: int) -> None:
+        nonlocal written_total
+        with lock:
+            written_total += amount
+            current = written_total
+        if on_progress is not None:
+            try:
+                on_progress(current, total)
+            except Exception:
+                pass
+
+    def worker(start: int, end: int) -> None:
+        expected = end - start + 1
+        headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+        try:
+            if cancel.is_set():
+                raise UpdateDownloadError("cancelled")
+            with open_get(headers) as resp:
+                status = getattr(resp, "status_code", 0)
+                if status == 200:
+                    raise UpdateDownloadError("range_not_supported")
+                if status != 206:
+                    raise UpdateDownloadError("network")
+                resp_headers = getattr(resp, "headers", {}) or {}
+                if parse_content_range(resp_headers.get("content-range")) != (start, end, total):
+                    raise UpdateDownloadError("invalid_range")
+                raw_length = resp_headers.get("content-length")
+                if raw_length is not None:
+                    try:
+                        declared = int(raw_length)
+                    except (TypeError, ValueError):
+                        declared = expected
+                    if declared != expected:
+                        raise UpdateDownloadError("invalid_range")
+                with open(dest_path, "r+b") as handle:
+                    handle.seek(start)
+                    remaining = expected
+                    for chunk in resp.iter_content(chunk_size=chunk_size):
+                        if cancel.is_set():
+                            raise UpdateDownloadError("cancelled")
+                        if stop.is_set():
+                            return
+                        if not chunk:
+                            continue
+                        if len(chunk) > remaining:
+                            raise UpdateDownloadError("invalid_range")
+                        handle.write(chunk)
+                        remaining -= len(chunk)
+                        add_written(len(chunk))
+                        if remaining == 0:
+                            break
+                    if remaining != 0:
+                        if cancel.is_set():
+                            raise UpdateDownloadError("cancelled")
+                        raise UpdateDownloadError("incomplete")
+        except UpdateDownloadError as exc:
+            if cancel.is_set():
+                fail(UpdateDownloadError("cancelled"))
+            else:
+                fail(exc)
+        except Exception:
+            fail(UpdateDownloadError("cancelled" if cancel.is_set() else "network"))
+
+    workers = max(1, min(len(ranges), UPDATE_PARALLEL_THREADS))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="aiva_update") as executor:
+        futures = [executor.submit(worker, start, end) for start, end in ranges]
+        for future in futures:
+            try:
+                future.result()
+            except Exception:
+                fail(UpdateDownloadError("network"))
+
+    if cancel.is_set():
+        raise UpdateDownloadError("cancelled")
+    if first_error:
+        raise first_error[0]
+    with lock:
+        final_written = written_total
+    if final_written != total:
+        raise UpdateDownloadError("incomplete")
 
 
 def with_auth_param(url: str, token: str | None) -> str:

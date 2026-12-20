@@ -4,6 +4,7 @@ import datetime
 import io
 import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -24,11 +25,13 @@ from aiva_core import (  # noqa: E402
     MIN_PASSWORD_LENGTH,
     VIDEO_MAX_BYTES,
     VIDEO_TEXT_FALLBACK,
+    UpdateDownloadError,
     admin_session_payload,
     decode_file_data_url,
     decode_image_data_url,
     decode_video_data_url,
     dm_chat_key,
+    download_parallel_ranges,
     file_download_data,
     file_download_filename,
     firebase_auth_error_message,
@@ -65,10 +68,12 @@ from aiva_core import (  # noqa: E402
     new_incoming_messages,
     notification_text,
     other_uid,
+    parse_content_range,
     parse_messages,
     parse_session_payload,
     parse_verified_uids,
     password_error,
+    plan_parallel_ranges,
     presence_payload,
     reply_preview,
     responsive_dialog_size,
@@ -706,19 +711,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_5_1():
+def test_current_release_version_is_beta_0_5_2():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.5.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.5.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.5.1 -> 0.5.1" in ios_workflow
+    assert "beta-0.5.2 -> 0.5.2" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.5.1" in ios_docs
-    assert "`beta-0.5.1` → `0.5.1`" in ios_docs
+    assert "CFBundleShortVersionString = 0.5.2" in ios_docs
+    assert "`beta-0.5.2` → `0.5.2`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -771,7 +776,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.5.1",
+        "beta-0.5.2",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -832,8 +837,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.1"
-    assert cmd[cmd.index("--file-version") + 1] == "0.5.1.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.2"
+    assert cmd[cmd.index("--file-version") + 1] == "0.5.2.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1164,6 +1169,115 @@ def test_sha256_helpers_and_update_hash_selection(tmp_path):
     assert update_sha256_for_platform(None, "windows") == ""
 
 
+class _FakeRangeResponse:
+    def __init__(self, body, headers, status=206, *, fail=False):
+        self._body = body
+        self.headers = headers
+        self.status_code = status
+        self._fail = fail
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.closed = True
+        return False
+
+    def iter_content(self, chunk_size=1):
+        if self._fail:
+            raise OSError("boom")
+        step = max(1, chunk_size)
+        for index in range(0, len(self._body), step):
+            yield self._body[index:index + step]
+
+
+def _fake_range_open(data, *, status=206, corrupt=False, fail=False):
+    def open_get(headers):
+        request_range = headers.get("Range", "")
+        start_text, end_text = request_range.removeprefix("bytes=").split("-", 1)
+        start, end = int(start_text), int(end_text)
+        total = len(data)
+        body = data[start:end + 1]
+        total_text = total + 1 if corrupt else total
+        response_headers = {
+            "content-range": f"bytes {start}-{end}/{total_text}",
+            "content-length": str(len(body)),
+        }
+        return _FakeRangeResponse(body, response_headers, status=status, fail=fail)
+
+    return open_get
+
+
+def test_parallel_update_range_helpers():
+    assert parse_content_range("bytes 0-0/100") == (0, 0, 100)
+    assert parse_content_range("Bytes 10-19/100") == (10, 19, 100)
+    assert parse_content_range("bytes 0-0/*") is None
+    assert parse_content_range("bytes 5-4/100") is None
+    assert parse_content_range("bytes 0-100/100") is None
+    assert parse_content_range("bytes -1-10/100") is None
+    assert parse_content_range(None) is None
+
+    for total in (1, 5, 1024, 8 * 1024 * 1024 + 7):
+        ranges = plan_parallel_ranges(total, 4, 1024)
+        assert ranges[0][0] == 0 and ranges[-1][1] == total - 1
+        assert all(next_range[0] == prev_range[1] + 1 for prev_range, next_range in zip(ranges, ranges[1:]))
+        assert sum(end - start + 1 for start, end in ranges) == total
+    assert len(plan_parallel_ranges(10 * 1024 * 1024, 8, 1024 * 1024)) == 8
+    assert plan_parallel_ranges(0) == []
+    assert plan_parallel_ranges(100, 4, 1024) == [(0, 99)]
+
+
+def test_download_parallel_ranges_writes_all_bytes_and_reports_progress(tmp_path):
+    data = bytes(range(256)) * 20
+    ranges = plan_parallel_ranges(len(data), 4, 256)
+    assert len(ranges) == 4
+    dest = tmp_path / "update.apk"
+    progress = []
+    download_parallel_ranges(
+        _fake_range_open(data),
+        str(dest),
+        len(data),
+        ranges,
+        chunk_size=127,
+        on_progress=lambda written, total: progress.append((written, total)),
+        max_bytes=len(data),
+    )
+    assert dest.read_bytes() == data
+    assert progress
+    assert all(total == len(data) for _, total in progress)
+    assert max(written for written, _ in progress) == len(data)
+
+
+def test_download_parallel_ranges_rejects_errors_and_cancellation(tmp_path):
+    data = b"x" * 4096
+    ranges = plan_parallel_ranges(len(data), 4, 256)
+    dest = tmp_path / "update.apk"
+
+    with pytest.raises(UpdateDownloadError) as exc:
+        download_parallel_ranges(_fake_range_open(data, status=200), str(dest), len(data), ranges)
+    assert exc.value.code == "range_not_supported"
+
+    with pytest.raises(UpdateDownloadError) as exc:
+        download_parallel_ranges(_fake_range_open(data, corrupt=True), str(dest), len(data), ranges)
+    assert exc.value.code == "invalid_range"
+
+    with pytest.raises(UpdateDownloadError) as exc:
+        download_parallel_ranges(_fake_range_open(data, fail=True), str(dest), len(data), ranges)
+    assert exc.value.code == "network"
+
+    cancel = threading.Event()
+    cancel.set()
+    with pytest.raises(UpdateDownloadError) as exc:
+        download_parallel_ranges(_fake_range_open(data), str(dest), len(data), ranges, cancel_event=cancel)
+    assert exc.value.code == "cancelled"
+
+    with pytest.raises(UpdateDownloadError) as exc:
+        download_parallel_ranges(_fake_range_open(data), str(dest), len(data), ranges, max_bytes=10)
+    assert exc.value.code == "too_large"
+    assert not dest.exists() or dest.stat().st_size <= len(data)
+
+
 def test_database_rules_harden_users_verify_requests_and_updates():
     path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
@@ -1257,6 +1371,16 @@ def test_main_clients_apply_security_fixes_source_regression():
     assert "stream=True" in native
     assert "timeout=" in native
     assert "0o700" in native
+    # Android: многопоточная загрузка обновления по Range с проверкой SHA-256.
+    assert "download_parallel_ranges" in native
+    assert "plan_parallel_ranges" in native
+    assert "parse_content_range" in native
+    assert "UPDATE_PARALLEL_THREADS" in native
+    assert '"Range": "bytes=0-0"' in native
+    assert "max_bytes=UPDATE_MAX_BYTES" in native
+    assert "dl_cancel_event" in native
+    assert 'if not is_win:' in native
+    assert '"Accept-Encoding": "identity"' in native
 
     # Веб-клиент: единое хранилище сессии и ограничения поиска/админки.
     assert "MAX_SEARCH_RESULTS" in web

@@ -23,10 +23,14 @@ from aiva_core import (
     REACTION_EMOJIS,
     STICKERS,
     STICKER_TEXT_FALLBACK,
+    UPDATE_PARALLEL_MIN_BYTES,
+    UPDATE_PARALLEL_THREADS,
     VIDEO_EXTENSION_MIMES,
     VIDEO_TEXT_FALLBACK,
+    UpdateDownloadError,
     admin_session_payload,
     dm_chat_key,
+    download_parallel_ranges,
     file_download_data,
     firebase_auth_error_message,
     format_file_size,
@@ -56,10 +60,12 @@ from aiva_core import (
     normalize_sticker_id,
     normalize_video_payload,
     notification_text,
+    parse_content_range,
     parse_messages,
     parse_session_payload,
     parse_verified_uids,
     password_error,
+    plan_parallel_ranges,
     presence_payload,
     responsive_dialog_size,
     safe_file_name,
@@ -117,7 +123,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.5.1"
+APP_VERSION = "beta-0.5.2"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 UPDATE_MAX_BYTES = 300 * 1024 * 1024
@@ -838,11 +844,11 @@ def main(page: ft.Page):
         update_url = WINDOWS_UPDATE_URL if is_win else UPDATE_URL
         update_filename = "aiva_update.exe" if is_win else "aiva_update.apk"
         p = palette(page.theme_mode == ft.ThemeMode.DARK)
-        dl_cancel = {"v": False}
+        dl_cancel_event = threading.Event()
         dl_pb = ft.ProgressBar(width=240, color=p["ink"], bgcolor=p["line"])
         dl_pct = body_text("Подготовка…", p, size=13)
         def _cancel_dl(e):
-            dl_cancel["v"] = True
+            dl_cancel_event.set()
             dl_dialog.open = False
             page.update()
         dl_dialog = cosmic_dialog(
@@ -903,57 +909,148 @@ def main(page: ft.Page):
                 _show_update_error("Не удалось подготовить безопасную папку для загрузки обновления.")
                 return
             _dl_path = os.path.join(_dl_dir, update_filename)
-            try:
-                resp = await asyncio.to_thread(
-                    lambda: requests.get(update_url, stream=True, timeout=60)
-                )
-            except Exception as ex:
-                log.debug("update download open: %s", ex)
-                resp = None
-            if resp is None:
-                _show_update_error("Не удалось скачать обновление. Проверьте интернет и попробуйте позже.")
-                return
-            with resp:
-                if resp.status_code != 200:
-                    _show_update_error("Не удалось скачать обновление. Проверьте интернет и попробуйте позже.")
-                    return
-                total = 0
+            async def _download_parallel_android():
                 try:
-                    total = int(resp.headers.get("content-length") or 0)
-                except (TypeError, ValueError):
-                    total = 0
+                    probe = await asyncio.to_thread(
+                        lambda: requests.get(
+                            update_url,
+                            headers={"Range": "bytes=0-0", "Accept-Encoding": "identity"},
+                            stream=True,
+                            timeout=60,
+                        )
+                    )
+                except Exception as ex:
+                    log.debug("update range probe: %s", ex)
+                    return "fallback"
+                total = 0
+                with probe:
+                    if probe.status_code == 206:
+                        parsed_range = parse_content_range(probe.headers.get("content-range"))
+                        if parsed_range and parsed_range[0] == 0:
+                            total = parsed_range[2]
+                    else:
+                        return "fallback"
+                if dl_cancel_event.is_set():
+                    return "cancelled"
+                if total <= 0:
+                    return "fallback"
                 if total > UPDATE_MAX_BYTES:
                     _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
-                    return
-                _it = resp.iter_content(262144)
-                written = 0
-                with open(_dl_path, "wb") as f:
-                    while not dl_cancel["v"]:
-                        try:
-                            chunk = await asyncio.to_thread(next, _it, None)
-                        except Exception as ex:
-                            log.debug("update download chunk: %s", ex)
-                            chunk = None
-                            _show_update_error("Загрузка обновления прервалась. Проверьте интернет и попробуйте снова.")
-                            return
-                        if chunk is None:
-                            break
-                        f.write(chunk)
-                        written += len(chunk)
-                        if written > UPDATE_MAX_BYTES:
-                            _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
-                            return
-                        if total:
+                    return "error"
+                ranges = plan_parallel_ranges(total, UPDATE_PARALLEL_THREADS, UPDATE_PARALLEL_MIN_BYTES)
+                if len(ranges) <= 1:
+                    return "fallback"
+
+                progress_state = {"written": 0}
+
+                def _range_open(headers):
+                    return requests.get(update_url, headers=headers, stream=True, timeout=60)
+
+                def _on_progress(written, _total_bytes):
+                    progress_state["written"] = written
+
+                task = asyncio.create_task(asyncio.to_thread(
+                    download_parallel_ranges,
+                    _range_open,
+                    _dl_path,
+                    total,
+                    ranges,
+                    cancel_event=dl_cancel_event,
+                    on_progress=_on_progress,
+                    max_bytes=UPDATE_MAX_BYTES,
+                ))
+                last_written = -1
+                while not task.done():
+                    if not dl_cancel_event.is_set():
+                        written = progress_state["written"]
+                        if written != last_written:
+                            last_written = written
                             dl_pb.value = min(1.0, written / total)
                             dl_pct.value = f"{int(written * 100 / total)}%"
-                        else:
-                            dl_pct.value = f"{written // 1024} КБ"
-                        page.update()
-                if dl_cancel["v"]:
+                            page.update()
+                    await asyncio.sleep(0.15)
+                try:
+                    await task
+                except UpdateDownloadError as ex:
+                    if ex.code == "cancelled" or dl_cancel_event.is_set():
+                        return "cancelled"
+                    log.debug("update parallel download: %s", ex.code)
+                    if ex.code == "too_large":
+                        _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
+                    else:
+                        _show_update_error("Загрузка обновления прервалась. Проверьте интернет и попробуйте снова.")
+                    return "error"
+                except Exception as ex:
+                    log.debug("update parallel download: %s", ex)
+                    if dl_cancel_event.is_set():
+                        return "cancelled"
+                    _show_update_error("Загрузка обновления прервалась. Проверьте интернет и попробуйте снова.")
+                    return "error"
+                if dl_cancel_event.is_set():
+                    return "cancelled"
+                return "ok"
+
+            async def _download_sequential():
+                try:
+                    resp = await asyncio.to_thread(
+                        lambda: requests.get(update_url, stream=True, timeout=60)
+                    )
+                except Exception as ex:
+                    log.debug("update download open: %s", ex)
+                    resp = None
+                if resp is None:
+                    _show_update_error("Не удалось скачать обновление. Проверьте интернет и попробуйте позже.")
+                    return False
+                with resp:
+                    if resp.status_code != 200:
+                        _show_update_error("Не удалось скачать обновление. Проверьте интернет и попробуйте позже.")
+                        return False
+                    total = 0
+                    try:
+                        total = int(resp.headers.get("content-length") or 0)
+                    except (TypeError, ValueError):
+                        total = 0
+                    if total > UPDATE_MAX_BYTES:
+                        _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
+                        return False
+                    _it = resp.iter_content(262144)
+                    written = 0
+                    with open(_dl_path, "wb") as f:
+                        while not dl_cancel_event.is_set():
+                            try:
+                                chunk = await asyncio.to_thread(next, _it, None)
+                            except Exception as ex:
+                                log.debug("update download chunk: %s", ex)
+                                _show_update_error("Загрузка обновления прервалась. Проверьте интернет и попробуйте снова.")
+                                return False
+                            if chunk is None:
+                                break
+                            f.write(chunk)
+                            written += len(chunk)
+                            if written > UPDATE_MAX_BYTES:
+                                _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
+                                return False
+                            if total:
+                                dl_pb.value = min(1.0, written / total)
+                                dl_pct.value = f"{int(written * 100 / total)}%"
+                            else:
+                                dl_pct.value = f"{written // 1024} КБ"
+                            page.update()
+                    if dl_cancel_event.is_set():
+                        return False
+                    if written <= 0:
+                        _show_update_error("Загруженный файл обновления пуст. Попробуйте ещё раз.")
+                        return False
+                return True
+
+            download_state = "fallback"
+            if not is_win:
+                download_state = await _download_parallel_android()
+            if download_state == "fallback":
+                if not await _download_sequential():
                     return
-                if written <= 0:
-                    _show_update_error("Загруженный файл обновления пуст. Попробуйте ещё раз.")
-                    return
+            elif download_state != "ok":
+                return
             ok_sha = await asyncio.to_thread(verify_sha256_file, _dl_path, expected_sha)
             if not ok_sha:
                 log.warning("update download: SHA-256 не совпадает")
