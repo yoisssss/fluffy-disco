@@ -42,22 +42,63 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
-      - name: Build Web
+      - name: Prepare and verify copied web entrypoint
         run: |
           cp src/main_web.py src/main.py
+          python -m compileall -q src/main.py
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          path = Path("src/main.py")
+          source = path.read_text(encoding="utf-8")
+          tree = ast.parse(source, filename=str(path))
+          functions = {
+              node.name
+              for node in ast.walk(tree)
+              if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+          }
+          assert "main" in functions, "main() is missing from copied web entrypoint"
+          assert "APP_VERSION =" in source, "APP_VERSION is missing from copied web entrypoint"
+          print(f"Copied web entrypoint OK: {len(source)} bytes")
+          PY
+
+      - name: Build Web
+        run: |
           pip install flet[all] flet-notifications flet-video==1.1.4 pillow pyrebase4 cryptography pycryptodome
           flet build web --yes --base-url /fluffy-disco/ --route-url-strategy hash
 
       - name: Add loading spinner
-        run: python3 add_spinner.py
+        run: python3 tools/add_spinner.py
 
       - name: Add PWA metadata
-        run: python3 add_pwa.py
+        run: python3 tools/add_pwa.py
 
       - name: Add landing page
         run: |
           mkdir -p build/web/site
           cp -R site/. build/web/site/
+
+      - name: Inject landing version, release tag and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || true)
+          SHA_DIR="$RUNNER_TEMP/release-sha"
+          mkdir -p "$SHA_DIR"
+          for name in aiva-windows.exe messenger.apk aiva-ios.ipa; do
+            curl -fsSL "https://github.com/yoisssss/fluffy-disco/releases/latest/download/${name}.sha256" \
+              -o "$SHA_DIR/${name}.sha256" || true
+          done
+          python3 tools/prepare_site.py \
+            --site-dir build/web/site \
+            --pyproject pyproject.toml \
+            --tag "$TAG" \
+            --sha-dir "$SHA_DIR"
+          test -f build/web/site/releases.json
+          ! grep -q '{{' build/web/site/index.html
+          grep -q 'Content-Security-Policy' build/web/site/index.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

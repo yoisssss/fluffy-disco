@@ -9,6 +9,12 @@
   корень открывает веб-версию с GitHub Pages, `/site/` — лендинг; HTTPS на
   `aiva.strangled.net` не работает, только `http://`). После смены ника
   цель фреймсета нужно обновить на новый GitHub Pages URL.
+- **Известный риск HTTP:** лендинг и веб-версия по `http://aiva.strangled.net/`
+  передаются без TLS. Пароль, токены Firebase и содержимое переписки могут быть
+  перехвачены или изменены активным MITM в сети. Адрес пока сохранён как есть;
+  для безопасного использования открывайте HTTPS-адрес GitHub Pages
+  <https://yoisssss.github.io/fluffy-disco/> и по возможности настройте
+  HTTPS-прокси/редирект для кастомного домена.
 - Веб-приложение (PWA) на GitHub Pages: <https://yoisssss.github.io/fluffy-disco/>
 - Лендинг на GitHub Pages: <https://yoisssss.github.io/fluffy-disco/site/>
 
@@ -27,10 +33,23 @@
 - Первый экран с названием **Aiva**, коротким описанием и кнопкой «Скачать».
 - Блок «Возможности» из четырёх карточек: чаты, фото/видео/файлы, стикеры и
   реакции, уведомления и присутствие.
-- Актуальная версия — `beta-0.4.2`, актуальный релиз — `v155` (бейдж в первом
-  экране, блок релизов и подвал). В `canonical` и `og:url` указан
+- Актуальная версия и тег релиза подставляются при сборке/деплое: в исходном
+  `site/index.html` стоят плейсхолдеры `{{APP_VERSION}}` и `{{RELEASE_TAG}}`,
+  а `tools/prepare_site.py` берёт версию из `pyproject.toml`, тег последнего
+  релиза GitHub и SHA-256 из `*.sha256`-файлов релиза. Ручных `beta-0.4.2` и
+  `v155` в исходниках сайта нет. В `canonical` и `og:url` указан
   `http://aiva.strangled.net/`; `og:image` оставлен прямым URL GitHub Pages,
   потому что кастомный домен отдаёт фреймсет даже для путей к ассетам.
+- В `site/index.html` заданы обязательные `<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">`
+  и `<meta name="referrer" content="strict-origin-when-cross-origin">`.
+  Инлайн-скриптов и стилей на лендинге нет; все внешние ссылки и динамически
+  добавляемые ссылки с `target="_blank"` получают `rel="noopener noreferrer"`.
+- В блоке релизов рядом с кнопками скачивания публикуются SHA-256 для Windows,
+  Android и iOS (плейсхолдеры `{{SHA256_WINDOWS}}`, `{{SHA256_ANDROID}}`,
+  `{{SHA256_IOS}}`) и машинно-читаемый `releases.json`; если релизный
+  `.sha256`-файл ещё не опубликован, выводится «не опубликован». В исходниках
+  `site/` хеши не хранятся.
 - Блок «Релизы»: Windows (портативный однофайловый `.exe` без установки и
   мастера установки, с предупреждением о SmartScreen и подписи кода), iPhone
   (`.ipa`), Android (`.apk`) и «Сайт» (веб-версия / PWA на
@@ -64,6 +83,12 @@ python -m http.server 8765 --directory site
 загружает общий артефакт на GitHub Pages. Поэтому веб-приложение остаётся
 по адресу `/fluffy-disco/`, а лендинг доступен по `/fluffy-disco/site/`;
 канонический адрес сайта в разметке — `http://aiva.strangled.net/`.
+Перед сборкой workflow копирует `src/main_web.py` в `src/main.py` и проверяет
+его через `compileall` и AST smoke-check. После копирования сайта
+`tools/prepare_site.py` подставляет версию, тег последнего релиза и SHA-256
+артефактов (скачанные из `releases/latest/download/*.sha256`) и создаёт
+`releases.json`. Вспомогательные скрипты лежат в `tools/`:
+`tools/add_spinner.py`, `tools/add_pwa.py`, `tools/prepare_site.py`.
 
 Если нужно перепубликовать только сайт, не запуская сборки приложений и
 новый релиз:

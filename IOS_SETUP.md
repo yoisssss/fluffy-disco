@@ -11,10 +11,11 @@ Android-сборка APK остаётся без изменений (`.github/wo
    секреты сертификата workflow не использует.
 2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
 3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
-   com.nonghyup.nheconomy.mdm`, `CFBundleShortVersionString = 0.4.2`) и
+   com.yoisss.aiva`, `CFBundleShortVersionString = 0.5.1`) и
    `CFBundleVersion`.
 4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
-   Release, что и Android APK, под именем `aiva-ios.ipa`.
+   Release, что и Android APK, под именем `aiva-ios.ipa`; рядом публикуется
+   `aiva-ios.ipa.sha256`.
 
 Постоянная ссылка на IPA из последнего релиза:
 
@@ -53,13 +54,15 @@ workflow их не читает и подпись не выполняет. Пр�
 ### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.4.2` → `0.4.2` (буквенный компонент после цифр тоже считается
+  `beta-0.5.1` → `0.5.1` (буквенный компонент после цифр тоже считается
   продолжением версии: например, `beta-0.3.a` → `0.3.10`, `a` → 10,
   `b` → 11 и т. д.).
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.4.2`
-  в БД выставляется `beta-0.4.2`, чтобы старые клиенты `beta-0.2.9` увидели
+- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.5.1`
+  в БД выставляется `beta-0.5.1`, чтобы старые клиенты `beta-0.2.9` увидели
   обновление.
+- Bundle id приложения — `com.yoisss.aiva` (в `pyproject.toml`,
+  `build-ios.yml` и проверке `Info.plist`).
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
   при новой версии показывается сообщение об обновлении.
 
@@ -70,7 +73,8 @@ GitHub Pages: `https://yoisssss.github.io/fluffy-disco/`. Публичный а�
 сайта — <http://aiva.strangled.net/> (FreeDNS-фреймсет, который открывает
 веб-версию с GitHub Pages; лендинг на GitHub Pages — `/fluffy-disco/site/`).
 
-После сборки `add_pwa.py`:
+После сборки `tools/add_pwa.py` (и `tools/add_spinner.py` для загрузочного
+экрана):
 
 - проверяет `manifest.json` и иконки (192×192, 512×512 и maskable), задаёт
   `display: standalone`, `start_url`/`scope` для `/fluffy-disco/`, чёрные

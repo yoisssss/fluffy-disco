@@ -158,7 +158,7 @@ def process(root):
 
 
 def main():
-    root = os.environ.get("PWA_ROOT", Path(__file__).resolve().parent)
+    root = os.environ.get("PWA_ROOT", Path(__file__).resolve().parents[1])
     process(Path(root).resolve())
 
 

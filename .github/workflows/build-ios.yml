@@ -52,7 +52,7 @@ jobs:
           text = open('pyproject.toml', encoding='utf-8').read()
           m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
           raw = m.group(1) if m else '1.0.0'
-          # beta-0.4.2 -> 0.4.2 (буквенный компонент после цифр — продолжение версии)
+          # beta-0.5.1 -> 0.5.1 (буквенный компонент после цифр — продолжение версии)
           num = re.search(r'(\d+(?:\.\d+)*)(?:\.([a-z]))?(?=$|[-+_])', raw.lower())
           if num:
               version = num.group(1)
@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           flet build ipa --yes \
-            --bundle-id com.nonghyup.nheconomy.mdm \
+            --bundle-id com.yoisss.aiva \
             --build-number "${{ github.run_number }}" \
             --build-version "${{ steps.version.outputs.ios_version }}"
 
@@ -111,7 +111,7 @@ jobs:
 
       - name: Verify IPA
         env:
-          IOS_BUNDLE_ID: com.nonghyup.nheconomy.mdm
+          IOS_BUNDLE_ID: com.yoisss.aiva
           IOS_CF_VERSION: ${{ steps.version.outputs.ios_version }}
         run: |
           set -euo pipefail
@@ -204,5 +204,8 @@ jobs:
             echo "Release $TAG was not created" >&2
             exit 1
           fi
-          gh release upload "$TAG" build/ipa/aiva-ios.ipa --clobber
+          SHA=$(sha256sum build/ipa/aiva-ios.ipa | awk '{print $1}')
+          printf '%s  aiva-ios.ipa\n' "$SHA" > build/ipa/aiva-ios.ipa.sha256
+          echo "SHA-256 aiva-ios.ipa: $SHA"
+          gh release upload "$TAG" build/ipa/aiva-ios.ipa build/ipa/aiva-ios.ipa.sha256
           echo "IPA attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"

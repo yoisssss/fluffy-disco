@@ -12,14 +12,16 @@ workflow `.github/workflows/build-windows.yml`, а также запускает
    `build/windows-portable/aiva-windows.exe`. Установщик Inno Setup больше не
    используется: приложение не устанавливается в систему.
 3. Проверяет PE-заголовок, размер, метаданные (`ProductName = Aiva`,
-   `ProductVersion = beta-0.4.2`) и запускает `aiva-windows.exe --self-test` —
+   `ProductVersion = beta-0.5.1`) и запускает `aiva-windows.exe --self-test` —
    распаковка и импорт зависимостей без открытия окна.
 4. Если в GitHub Secrets заданы `WINDOWS_CERTIFICATE_BASE64` и
    `WINDOWS_CERTIFICATE_PASSWORD`, шаг «Sign portable EXE (optional)» подписывает
    файл через `signtool` (SHA-256 + timestamp) и проверяет подпись. Без секретов
    шаг пропускается, EXE остаётся неподписанным.
 5. Загружает артефакт `aiva-windows-exe` и прикрепляет тот же файл к GitHub
-   Release с APK/IPA под именем `aiva-windows.exe`.
+   Release с APK/IPA под именем `aiva-windows.exe`, а также считает и
+   публикует рядом `aiva-windows.exe.sha256` (SHA-256 выводится в лог и
+   попадает в тело релиза).
 6. Номер релиза — тег `v<номер запуска Android-сборки>`: workflow находит запуск
    `build.yml` для того же коммита через Actions API и ждёт создания релиза.
 
@@ -46,6 +48,13 @@ https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.e
 - Для обновления скачайте новый `aiva-windows.exe` и замените старый файл.
   Встроенный апдейтер для Windows сохраняет новый EXE в «Загрузки» как
   `aiva_update.exe` и запускает его.
+- Апдейтер не полагается на подпись Windows (она опциональна для сборки):
+  файл скачивается в приватную временную папку с ограничением размера, затем
+  SHA-256 сверяется с `/settings/update_sha256` в Realtime Database. Если хеш
+  не задан или не совпал, запуск прерывается и показывается ошибка. SHA-256
+  должен быть опубликован администратором в `settings/update_sha256` (строка
+  64 hex-символа или объект с ключами `windows`/`android`/`ios`); для Windows
+  также публикуется `aiva-windows.exe.sha256` рядом с релизом.
 
 ## SmartScreen и подпись кода
 
@@ -80,19 +89,21 @@ https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.e
 
 ## Версия и обновления
 
-- Актуальная версия — `beta-0.4.2` в `pyproject.toml` и `APP_VERSION` в
+- Актуальная версия — `beta-0.5.1` в `pyproject.toml` и `APP_VERSION` в
   `src/main.py`. Для метаданных EXE она переводится в числовой вид:
-  `beta-0.4.2` → `FileVersion 0.4.2.0`, при этом `ProductVersion = beta-0.4.2`.
+  `beta-0.5.1` → `FileVersion 0.5.1.0`, при этом `ProductVersion = beta-0.5.1`.
   Буквенный компонент после цифр поддерживается как продолжение версии:
   `beta-0.2.b` → `0.2.11.0` (`a` → 10, `b` → 11 и т. д.).
-- В Firebase `/settings/version` для этой сборки выставляется `beta-0.4.2`.
+- В Firebase `/settings/version` для этой сборки выставляется `beta-0.5.1`.
   Старые Android-клиенты `beta-0.2.9` сравнивают только числовую часть и видят
-  `0.4.2 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
+  `0.5.1 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
   также корректно сравнивает буквенные суффиксы (`beta-0.2.b` > `beta-0.2.9`).
 - Windows-клиент при появлении более новой версии в `/settings/version`
   предлагает скачать портативный EXE `aiva-windows.exe` из последнего релиза,
-  сохраняет его в «Загрузки» (или во временную папку) и открывает через
-  `os.startfile`. Android-клиент по-прежнему скачивает `messenger.apk` и
-  открывает системный установщик, iOS показывает сообщение об обновлении.
+  сохраняет его во временную папку, проверяет SHA-256 по
+  `/settings/update_sha256` и только после успешной проверки открывает через
+  `os.startfile`. Android-клиент по-прежнему скачивает `messenger.apk`,
+  проверяет SHA-256 и открывает системный установщик, iOS показывает сообщение
+  об обновлении.
 - Используются только Firebase/Google-сервисы; собственного бэкенда и Firebase
   Storage нет. Секреты и ключи подписи в репозиторий не попадают.

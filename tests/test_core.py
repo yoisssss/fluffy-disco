@@ -21,6 +21,7 @@ from aiva_core import (  # noqa: E402
     REACTION_EMOJIS,
     STICKERS,
     STICKER_TEXT_FALLBACK,
+    MIN_PASSWORD_LENGTH,
     VIDEO_MAX_BYTES,
     VIDEO_TEXT_FALLBACK,
     admin_session_payload,
@@ -30,16 +31,19 @@ from aiva_core import (  # noqa: E402
     dm_chat_key,
     file_download_data,
     file_download_filename,
+    firebase_auth_error_message,
     format_file_size,
     format_message_time,
     guess_file_mime,
     guess_video_mime,
     image_download_data,
     image_download_filename,
+    is_db_url,
     is_deleted_for,
     is_presence_online,
     is_temp_email,
     is_valid_email,
+    is_valid_uid,
     is_verify_request_approved,
     make_file_payload,
     make_image_data_url,
@@ -55,20 +59,28 @@ from aiva_core import (  # noqa: E402
     normalize_image_data_url,
     normalize_reactions,
     normalize_reply,
+    normalize_sha256,
     normalize_sticker_id,
     normalize_video_payload,
     new_incoming_messages,
     notification_text,
     other_uid,
     parse_messages,
+    parse_session_payload,
     parse_verified_uids,
+    password_error,
     presence_payload,
     reply_preview,
     responsive_dialog_size,
     safe_file_name,
+    sha256_file_hex,
     sha256_hex,
+    strip_auth_param,
+    update_sha256_for_platform,
     utc_now_iso,
     utc_now_ms,
+    valid_session_payload,
+    verify_sha256_file,
     version_tuple,
     video_download_data,
     video_download_filename,
@@ -694,18 +706,26 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_4_2():
+def test_current_release_version_is_beta_0_5_1():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.4.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.4.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.4.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.5.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.4.2 -> 0.4.2" in ios_workflow
+    assert "beta-0.5.1 -> 0.5.1" in ios_workflow
+    assert "com.yoisss.aiva" in ios_workflow
+    assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.4.2" in ios_docs
-    assert "`beta-0.4.2` → `0.4.2`" in ios_docs
+    assert "CFBundleShortVersionString = 0.5.1" in ios_docs
+    assert "`beta-0.5.1` → `0.5.1`" in ios_docs
+    assert "com.yoisss.aiva" in ios_docs
+    assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'bundle_id = "com.yoisss.aiva"' in pyproject
+    assert 'bundle_id = "com.yoisss.messenger"' in pyproject
+    assert "com.nonghyup.nheconomy.mdm" not in pyproject
 
 
 def test_video_extension_is_declared_for_all_builds():
@@ -732,7 +752,9 @@ def test_windows_portable_build_and_release_workflow():
         "build/windows-portable/aiva-windows.exe",
         "--self-test",
         "actions: read",
-        'gh release upload "$TAG" build/windows-portable/aiva-windows.exe --clobber',
+        'gh release upload "$TAG"',
+        "build/windows-portable/aiva-windows.exe.sha256",
+        "sha256sum",
         "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs",
         "WINDOWS_CERTIFICATE_BASE64",
         "WINDOWS_CERTIFICATE_PASSWORD",
@@ -749,7 +771,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.4.2",
+        "beta-0.5.1",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -810,8 +832,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.4.2"
-    assert cmd[cmd.index("--file-version") + 1] == "0.4.2.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.1"
+    assert cmd[cmd.index("--file-version") + 1] == "0.5.1.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1015,3 +1037,243 @@ def test_database_rules_validate_video_and_deleted_for_fields():
         assert "newData.val() === true" in deleted_rule
     assert "root.child('messages').child($msgId).exists()" in global_msg["deleted_for"]["$uid"][".write"]
     assert "root.child('dms').child($chatKey).child('messages').child($msgId).exists()" in dm_msg["deleted_for"]["$uid"][".write"]
+
+
+def test_safe_file_name_removes_bidi_controls_reserved_names_and_dangerous_extensions():
+    assert safe_file_name("photo\u202egnp.jpg") == "photognp.jpg"
+    assert safe_file_name("\u200b\u2066hidden\u2069.txt") == "hidden.txt"
+    assert safe_file_name("CON.txt") == "_CON.txt"
+    assert safe_file_name("con") == "_con"
+    assert safe_file_name("LPT1.log") == "_LPT1.log"
+    assert safe_file_name("../../C:/Windows/evil.html") == "evil.html.txt"
+    assert safe_file_name("script.PS1") == "script.PS1.txt"
+    assert safe_file_name(" .. ") == "aiva_file"
+    assert safe_file_name("a\u0000b.txt") == "a_b.txt"
+    assert safe_file_name("x" * 200 + ".pdf").endswith(".pdf")
+    assert len(safe_file_name("x" * 200 + ".pdf")) <= 120
+    assert safe_file_name("report.pdf") == "report.pdf"
+
+
+def test_valid_session_payload_and_parse_session_payload():
+    payload = valid_session_payload(
+        "token-1", "  User@Example.COM ", "uid_1", "  Alice  "
+    )
+    assert payload == {
+        "token": "token-1",
+        "email": "user@example.com",
+        "uid": "uid_1",
+        "name": "Alice",
+    }
+    assert valid_session_payload(None, "a@b.co", "u1", "N") is None
+    assert valid_session_payload("", "a@b.co", "u1", "N") is None
+    assert valid_session_payload("x" * 5000, "a@b.co", "u1", "N") is None
+    assert valid_session_payload("t", "bad-email", "u1", "N") is None
+    assert valid_session_payload("t", "a@b.co", "bad uid", "N") is None
+    assert valid_session_payload("t", "a@b.co", "u1", "  ") is None
+    assert valid_session_payload("t", "a@b.co", "u1", "x" * 61) is None
+    assert valid_session_payload(123, "a@b.co", "u1", "N") is None
+
+    parsed = parse_session_payload(
+        json.dumps({
+            "token": "t",
+            "email": "A@B.CO",
+            "uid": "u1",
+            "name": "Name",
+            "refresh_token": "should-be-dropped",
+        })
+    )
+    assert parsed == {"token": "t", "email": "a@b.co", "uid": "u1", "name": "Name"}
+    assert parse_session_payload("not-json") is None
+    assert parse_session_payload([]) is None
+    assert parse_session_payload({"token": "t"}) is None
+    assert parse_session_payload(None) is None
+
+
+def test_password_error_never_strips_and_requires_minimum_length():
+    assert MIN_PASSWORD_LENGTH == 6
+    assert password_error("") == "Введите пароль"
+    assert password_error(None) == "Введите пароль"
+    assert password_error("12345") is not None
+    assert password_error(" 1234") is not None
+    assert password_error(" 12345") is None
+    assert password_error("     ab") is None
+    assert password_error("     ") is not None
+    assert password_error("123456") is None
+
+
+def test_is_valid_uid():
+    assert is_valid_uid("uid_1-A")
+    assert not is_valid_uid("bad uid")
+    assert not is_valid_uid("a" * 129)
+    assert not is_valid_uid(None)
+    assert not is_valid_uid("üid")
+
+
+def test_firebase_auth_error_message_is_friendly_and_hides_codes():
+    assert firebase_auth_error_message("INVALID_LOGIN_CREDENTIALS") == "Неверный email или пароль"
+    assert firebase_auth_error_message("EMAIL_NOT_FOUND") == "Неверный email или пароль"
+    assert "EMAIL_EXISTS" not in firebase_auth_error_message("EMAIL_EXISTS")
+    assert "WEAK_PASSWORD" not in firebase_auth_error_message("WEAK_PASSWORD")
+    assert "USER_DISABLED" not in firebase_auth_error_message("USER_DISABLED")
+    assert "TOKEN_EXPIRED" not in firebase_auth_error_message("TOKEN_EXPIRED")
+    msg = firebase_auth_error_message("SOMETHING_UNEXPECTED")
+    assert "SOMETHING_UNEXPECTED" not in msg
+    assert msg
+
+
+def test_db_url_validation_and_auth_param_stripping():
+    db = "https://demo.firebaseio.com"
+    assert is_db_url("https://demo.firebaseio.com/users/u1.json", db)
+    assert is_db_url("https://demo.firebaseio.com/", db)
+    assert is_db_url("https://DEMO.firebaseio.com/users.json?print=pretty", db)
+    assert not is_db_url("http://demo.firebaseio.com/users.json", db)
+    assert not is_db_url("https://demo.firebaseio.com.evil.example/users.json", db)
+    assert not is_db_url("https://evil.example/demo.firebaseio.com/users.json", db)
+    assert not is_db_url("https://user:pass@demo.firebaseio.com/users.json", db)
+    assert not is_db_url(None, db)
+    assert not is_db_url("https://demo.firebaseio.com/users.json", None)
+
+    stripped = strip_auth_param("https://demo.firebaseio.com/users.json?auth=SECRET&print=pretty#frag")
+    assert "SECRET" not in stripped
+    assert "print=pretty" in stripped
+    assert stripped.endswith("#frag")
+    assert strip_auth_param("https://demo.firebaseio.com/users.json?auth=SECRET") == "https://demo.firebaseio.com/users.json"
+    assert strip_auth_param("https://demo.firebaseio.com/users.json") == "https://demo.firebaseio.com/users.json"
+
+
+def test_sha256_helpers_and_update_hash_selection(tmp_path):
+    assert normalize_sha256("  " + "A" * 64 + " ") == "a" * 64
+    assert normalize_sha256("a" * 63) == ""
+    assert normalize_sha256("g" * 64) == ""
+    assert normalize_sha256(None) == ""
+
+    target = tmp_path / "update.bin"
+    target.write_bytes(b"payload")
+    digest = sha256_file_hex(str(target))
+    assert normalize_sha256(digest) == digest
+    assert verify_sha256_file(str(target), digest.upper())
+    assert not verify_sha256_file(str(target), "0" * 64)
+    assert not verify_sha256_file(str(target), "invalid")
+    assert not verify_sha256_file(str(tmp_path / "missing.bin"), digest)
+
+    assert update_sha256_for_platform(" " + "A" * 64 + " ", "windows") == "a" * 64
+    assert update_sha256_for_platform({"windows": "b" * 64, "android": "c" * 64}, "windows") == "b" * 64
+    assert update_sha256_for_platform({"exe": "d" * 64, "apk": "e" * 64}, "windows") == "d" * 64
+    assert update_sha256_for_platform({"exe": "d" * 64, "apk": "e" * 64}, "android") == "e" * 64
+    assert update_sha256_for_platform({"windows": "bad"}, "windows") == ""
+    assert update_sha256_for_platform(None, "windows") == ""
+
+
+def test_database_rules_harden_users_verify_requests_and_updates():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    users = rules["users"]
+    assert users[".read"] == "auth != null"
+    user = users["$uid"]
+    assert "display_name" in user[".validate"]
+    assert "hasChildren(['display_name'])" in user[".validate"]
+    display_rule = user["display_name"][".validate"]
+    assert "newData.isString()" in display_rule
+    assert "length >= 1" in display_rule and "length <= 60" in display_rule
+    assert user["$other"][".validate"] is False
+
+    verify = rules["verify_requests"]
+    assert "admin_sessions" in verify[".read"]
+    node = verify["$uid"]
+    assert "hasChildren(['uid', 'email', 'requested_at', 'status'])" in node[".validate"]
+    assert "newData.val() === $uid" in node["uid"][".validate"]
+    assert "length <= 254" in node["email"][".validate"]
+    assert "length <= 60" in node["name"][".validate"]
+    assert "length <= 40" in node["requested_at"][".validate"]
+    status_rule = node["status"][".validate"]
+    assert "pending" in status_rule and "approved" in status_rule and "rejected" in status_rule
+    assert node["$other"][".validate"] is False
+
+    settings = rules["settings"]
+    for public_key in ("maintenance", "version", "update_sha256"):
+        assert settings[public_key][".read"] is True
+        assert "admin_sessions" in settings[public_key][".write"]
+        assert "maintenance" in settings[public_key][".write"]
+    sha_rule = settings["update_sha256"]
+    assert "64" in sha_rule[".validate"]
+    assert settings["update_sha256"]["$platform"][".validate"]
+    assert "admin_sessions" in settings["verified"][".write"]
+    assert settings["admin_key_hash"][".write"] is False
+
+
+def test_database_rules_messages_validate_fields_and_maintenance_guard():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    guard = "root.child('settings/maintenance').val() !== 1"
+    assert guard in rules["messages"][".read"]
+    assert guard in rules["messages"][".write"]
+    assert guard in rules["dms"]["$chatKey"][".read"]
+    assert guard in rules["dms"]["$chatKey"][".write"]
+    assert guard in rules["presence"][".read"]
+    assert guard in rules["presence"]["$uid"][".write"]
+
+    for node in (rules["messages"]["$msgId"], rules["dms"]["$chatKey"]["messages"]["$msgId"]):
+        assert "newData.isString() && newData.val() === auth.uid" in node["uid"][".validate"]
+        assert "length <= 60" in node["user"][".validate"]
+        assert "length <= 4000" in node["text"][".validate"]
+        assert "length <= 40" in node["timestamp"][".validate"]
+        assert "length <= 200" in node["reply_to"][".validate"]
+        assert node["reply_to"]["$other"][".validate"] is False
+        assert node["$other"][".validate"] is False
+
+    dm_msg = rules["dms"]["$chatKey"]["messages"]["$msgId"]
+    assert "beginsWith(auth.uid + '_')" in dm_msg[".write"]
+    assert "endsWith('_' + auth.uid)" in dm_msg[".write"]
+
+
+def test_main_clients_apply_security_fixes_source_regression():
+    root = Path(__file__).resolve().parents[1]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+
+    for source in (native, web):
+        assert "session_check_offline = True" in source
+        assert "нет соединения, попробуйте позже" in source
+        assert "return False" in source
+        assert "parse_session_payload" in source
+        assert "valid_session_payload" in source
+        assert "is_db_url(" in source
+        assert "strip_auth_param(" in source
+        assert "firebase_auth_error_message" in source
+        assert "password_error(" in source
+        assert "safe_file_name(" in source
+        assert "returnSecureToken" in source
+        assert "accounts:signInWithPassword" in source
+        assert "verify_requests/" in source
+        # Новый профиль создаётся только с display_name, email в БД не пишется.
+        assert '{"display_name": current_name}' in source
+        assert '{"display_name": new_name}' in source or '"display_name": name_to_save' in source
+        assert '"email": current_email' not in source.replace('"email": current_email, "password": current_pass', '')
+
+    # Нативный клиент: проверка SHA-256, приватный кэш и потоковая загрузка.
+    assert "update_sha256_for_platform" in native
+    assert "verify_sha256_file" in native
+    assert "mkdtemp" in native
+    assert "stream=True" in native
+    assert "timeout=" in native
+    assert "0o700" in native
+
+    # Веб-клиент: единое хранилище сессии и ограничения поиска/админки.
+    assert "MAX_SEARCH_RESULTS" in web
+    assert "verify_requests/" in web
+    assert "status" in web
+
+
+def test_workflows_compute_and_publish_release_sha256_without_clobber():
+    root = Path(__file__).resolve().parents[1]
+    windows = (root / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
+    android = (root / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+    ios = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
+    for workflow in (windows, android, ios):
+        assert "--clobber" not in workflow
+        assert "sha256" in workflow.lower()
+    assert "aiva-windows.exe.sha256" in windows
+    assert "messenger.apk.sha256" in android
+    assert "aiva-ios.ipa.sha256" in ios
+    assert "rm -f release.jks" in android
+    assert "if: always()" in android

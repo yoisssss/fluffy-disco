@@ -1,6 +1,6 @@
 [project]
 name = "messenger"
-version = "beta-0.4.2"
+version = "beta-0.5.1"
 dependencies = [
     "flet",
     "flet-notifications",
@@ -27,7 +27,7 @@ adaptive_icon_background = "#000000"
 dependencies = ["flet-apk-installer"]
 
 [tool.flet.ios]
-bundle_id = "com.nonghyup.nheconomy.mdm"
+bundle_id = "com.yoisss.aiva"
 
 [tool.flet.ios.info]
 NSPhotoLibraryUsageDescription = "Aiva использует доступ к фото, чтобы отправлять изображения в чат."
