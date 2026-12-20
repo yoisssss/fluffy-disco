@@ -166,5 +166,11 @@ jobs:
             echo "Release $TAG was not created" >&2
             exit 1
           fi
-          gh release upload "$TAG" build/windows-portable/aiva-windows.exe --clobber
+          EXE="build/windows-portable/aiva-windows.exe"
+          SHA=$(sha256sum "$EXE" | awk '{print $1}')
+          printf '%s  aiva-windows.exe\n' "$SHA" > build/windows-portable/aiva-windows.exe.sha256
+          echo "SHA-256 aiva-windows.exe: $SHA"
+          gh release upload "$TAG" \
+            build/windows-portable/aiva-windows.exe \
+            build/windows-portable/aiva-windows.exe.sha256
           echo "EXE attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"

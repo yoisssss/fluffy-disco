@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 """Checks for the standalone Aiva landing page in site/ and its Pages deploy."""
 
+import importlib.util
+import json
 import re
 from html.parser import HTMLParser
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,6 +16,10 @@ SITE_URL = "http://aiva.strangled.net/"
 WEB_APP_URL = "http://aiva.strangled.net/"
 PAGES_LANDING_URL = "https://yoisssss.github.io/fluffy-disco/site/"
 LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
+LANDING_CSP = (
+    "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
+    "script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+)
 
 VOID_TAGS = {
     "area",
@@ -120,6 +127,11 @@ def test_landing_page_structure_assets_and_metadata():
     canonical = root.find("link", rel="canonical").attrs["href"]
     assert canonical == SITE_URL
     assert root.find("meta", property="og:url").attrs["content"] == canonical
+
+    # Landing page is static and self-contained: strict CSP + referrer policy.
+    csp = root.find("meta", http_equiv="Content-Security-Policy")
+    assert csp.attrs["content"] == LANDING_CSP
+    assert root.find("meta", name="referrer").attrs["content"] == "strict-origin-when-cross-origin"
     # og:image must stay on the direct GitHub Pages asset URL: the custom
     # domain currently frames the app and returns frameset HTML for paths.
     assert root.find("meta", property="og:image").attrs["content"] == (
@@ -222,7 +234,11 @@ def test_navigation_buttons_scroll_to_releases_and_cards_download():
         if href.startswith("#"):
             assert root.find(id=href[1:]), href
         if href.startswith("http"):
-            assert "noopener" in (link.attrs.get("rel") or "").split(), href
+            rel = (link.attrs.get("rel") or "").split()
+            assert "noopener" in rel and "noreferrer" in rel, href
+        if link.attrs.get("target") == "_blank":
+            rel = (link.attrs.get("rel") or "").split()
+            assert "noopener" in rel and "noreferrer" in rel, href
 
 
 def test_features_releases_and_footer_match_the_brief():
@@ -264,9 +280,14 @@ def test_features_releases_and_footer_match_the_brief():
     assert "aiva.strangled.net" in by_title["Сайт"].text()
 
     all_text = root.text()
-    assert "beta-0.4.2" in all_text
+    assert "{{APP_VERSION}}" in all_text
+    assert "{{RELEASE_TAG}}" in all_text
+    assert "beta-0.4.2" not in all_text
+    assert "v155" not in all_text
     assert "beta-0.2.b" not in all_text
     assert "Актуальный релиз" in all_text
+    for placeholder in ("{{SHA256_WINDOWS}}", "{{SHA256_ANDROID}}", "{{SHA256_IOS}}"):
+        assert placeholder in all_text, placeholder
     assert any(
         link.attrs.get("href", "").endswith("/releases/latest")
         for link in releases.find_all("a")
@@ -331,6 +352,11 @@ def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
         "requestIdleCallback",
         "navigator.connection",
         "document.visibilityState",
+        'a[target="_blank"]',
+        "hardenExternalLinks",
+        "noopener",
+        "noreferrer",
+        "MutationObserver",
     ):
         assert snippet in script, snippet
 
@@ -340,6 +366,7 @@ def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
         "body.modal-open",
         ".ios-dialog__body",
         ".ios-dialog__actions",
+        ".release-card__sha",
         "prefers-reduced-motion: reduce",
         ".space__video",
         "scroll-padding-top: calc(var(--header-height) + 16px)",
@@ -362,9 +389,96 @@ def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
 
 def test_pages_workflow_publishes_site_beside_the_web_app():
     workflow = (ROOT / ".github" / "workflows" / "deploy-web.yml").read_text(encoding="utf-8")
-    build_at = workflow.index("Add landing page")
-    copy_at = workflow.index("cp -R site/. build/web/site/", build_at)
-    upload_at = workflow.index("Upload artifact", copy_at)
-    assert build_at < copy_at < upload_at
+    prepare_at = workflow.index("Prepare and verify copied web entrypoint")
+    compile_at = workflow.index("compileall -q src/main.py", prepare_at)
+    ast_at = workflow.index("ast.parse", compile_at)
+    build_at = workflow.index("Build Web", ast_at)
+    spinner_at = workflow.index("python3 tools/add_spinner.py", build_at)
+    pwa_at = workflow.index("python3 tools/add_pwa.py", spinner_at)
+    landing_at = workflow.index("Add landing page", pwa_at)
+    copy_at = workflow.index("cp -R site/. build/web/site/", landing_at)
+    inject_at = workflow.index("python3 tools/prepare_site.py", copy_at)
+    sha_dir_at = workflow.index("--sha-dir", inject_at)
+    upload_at = workflow.index("Upload artifact", sha_dir_at)
+    assert prepare_at < compile_at < ast_at < build_at < spinner_at < pwa_at < landing_at
+    assert copy_at < inject_at < sha_dir_at < upload_at
     assert "path: build/web" in workflow
     assert "flet build web --yes --base-url /fluffy-disco/" in workflow
+    assert "tools/prepare_site.py" in workflow
+    assert "releases/latest/download/${name}.sha256" in workflow
+    assert "build/web/site/releases.json" in workflow
+    assert "compileall -q src/main.py" in workflow
+    assert "python3 add_spinner.py" not in workflow
+    assert "python3 add_pwa.py" not in workflow
+    assert "contents: write" not in workflow
+    assert "cp src/main_web.py src/main.py" in workflow
+
+
+def load_prepare_site():
+    path = ROOT / "tools" / "prepare_site.py"
+    spec = importlib.util.spec_from_file_location("prepare_site", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
+    prepare_site = load_prepare_site()
+    version = prepare_site.read_pyproject_version(ROOT / "pyproject.toml")
+    assert version == "beta-0.5.1"
+
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    (site_dir / "index.html").write_text(
+        (SITE / "index.html").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    sha_dir = tmp_path / "sha"
+    sha_dir.mkdir()
+    hashes = {
+        "aiva-windows.exe.sha256": "a" * 64,
+        "messenger.apk.sha256": "b" * 64,
+        "aiva-ios.ipa.sha256": "c" * 64,
+    }
+    for name, digest in hashes.items():
+        (sha_dir / name).write_text(f"{digest}  {name.removesuffix('.sha256')}\n", encoding="utf-8")
+
+    loaded = prepare_site.load_release_hashes(sha_dir)
+    assert loaded == {"windows": "a" * 64, "android": "b" * 64, "ios": "c" * 64}
+
+    payload = prepare_site.prepare_site(site_dir, version, "v200", loaded)
+    html = (site_dir / "index.html").read_text(encoding="utf-8")
+    assert "{{" not in html
+    assert "beta-0.5.1" in html
+    assert "v200" in html
+    assert "a" * 64 in html and "b" * 64 in html and "c" * 64 in html
+    assert html.count("beta-0.4.2") == 0
+    assert html.count("noopener noreferrer") >= 8
+
+    generated = json.loads((site_dir / "releases.json").read_text(encoding="utf-8"))
+    assert generated == payload
+    assert generated["version"] == "beta-0.5.1"
+    assert generated["tag"] == "v200"
+    assert generated["downloads"]["windows"]["sha256"] == "a" * 64
+    assert generated["downloads"]["android"]["url"] == LATEST + "messenger.apk"
+    assert generated["downloads"]["ios"]["sha256_file"] == LATEST + "aiva-ios.ipa.sha256"
+
+
+def test_prepare_site_handles_missing_release_hashes_and_rejects_bad_tag(tmp_path):
+    prepare_site = load_prepare_site()
+    site_dir = tmp_path / "site"
+    site_dir.mkdir()
+    (site_dir / "index.html").write_text(
+        (SITE / "index.html").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    payload = prepare_site.prepare_site(site_dir, "beta-0.5.1", "", {})
+    html = (site_dir / "index.html").read_text(encoding="utf-8")
+    assert "{{" not in html
+    assert "не опубликован" in html
+    assert "последний релиз" in html
+    assert payload["tag"] is None
+    assert payload["downloads"]["windows"]["sha256"] is None
+    with pytest.raises(SystemExit):
+        prepare_site.prepare_site(site_dir, "beta-0.5.1", "<script>", {})

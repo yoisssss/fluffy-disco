@@ -2,6 +2,8 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#020203">
   <meta name="color-scheme" content="dark">
@@ -47,7 +49,7 @@
       <div class="hero__glow" aria-hidden="true"></div>
       <p class="eyebrow hero__eyebrow reveal">
         <span class="pulse-dot" aria-hidden="true"></span>
-        beta-0.4.2 · уже в релизах
+        {{APP_VERSION}} · уже в релизах
       </p>
       <h1 class="hero__title reveal" id="hero-title">Aiva</h1>
       <p class="hero__lead reveal">
@@ -125,12 +127,12 @@
       <div class="section__head reveal">
         <p class="eyebrow">Релизы</p>
         <h2 id="releases-title">Выбери свою платформу</h2>
-        <p class="section__lead">Сейчас актуальна версия <strong>beta-0.4.2</strong>. Кнопки ведут к файлам последнего релиза на GitHub.</p>
-        <p class="releases__current reveal">Актуальный релиз: <a href="https://github.com/yoisssss/fluffy-disco/releases/latest" target="_blank" rel="noopener"><strong>v155</strong></a></p>
+        <p class="section__lead">Сейчас актуальна версия <strong>{{APP_VERSION}}</strong>. Кнопки ведут к файлам последнего релиза на GitHub.</p>
+        <p class="releases__current reveal">Актуальный релиз: <a href="https://github.com/yoisssss/fluffy-disco/releases/latest" target="_blank" rel="noopener noreferrer"><strong>{{RELEASE_TAG}}</strong></a></p>
       </div>
 
       <div class="releases__grid">
-        <a class="release-card reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe" rel="noopener">
+        <a class="release-card reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe" rel="noopener noreferrer">
           <div class="release-card__top">
             <span class="release-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.2 10.6 4v7.1H3V5.2Zm8.6-1.3L21 2.5v8.6h-9.4V3.9ZM3 12.2h7.6v7.1L3 18.7v-6.5Zm8.6 0H21v8.6l-9.4-1.3v-7.3Z"/></svg>
@@ -142,9 +144,10 @@
           <span class="release-card__action">Скачать .exe
             <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
+          <span class="release-card__sha">SHA-256: <code>{{SHA256_WINDOWS}}</code></span>
         </a>
 
-        <a class="release-card release-card--ios reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa" data-ios-open aria-haspopup="dialog" aria-controls="ios-dialog" rel="noopener">
+        <a class="release-card release-card--ios reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa" data-ios-open aria-haspopup="dialog" aria-controls="ios-dialog" rel="noopener noreferrer">
           <div class="release-card__top">
             <span class="release-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.5 5.2h3M11 18.2h2"/></svg>
@@ -156,9 +159,10 @@
           <span class="release-card__action">Скачать .ipa
             <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
+          <span class="release-card__sha">SHA-256: <code>{{SHA256_IOS}}</code></span>
         </a>
 
-        <a class="release-card reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk" rel="noopener">
+        <a class="release-card reveal" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk" rel="noopener noreferrer">
           <div class="release-card__top">
             <span class="release-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 9.2a5 5 0 0 1 10 0v7.3a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 16.5V9.2Z"/><path d="m7.8 5.2-1-1.7m9.4 1.7 1-1.7M9 9.5h.01M15 9.5h.01M9.5 13h5"/></svg>
@@ -170,11 +174,12 @@
           <span class="release-card__action">Скачать APK
             <svg class="icon icon--small" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14m0 0-5-5m5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </span>
+          <span class="release-card__sha">SHA-256: <code>{{SHA256_ANDROID}}</code></span>
         </a>
       </div>
 
       <div class="releases__web reveal">
-        <a class="release-card release-card--web" href="http://aiva.strangled.net/" rel="noopener">
+        <a class="release-card release-card--web" href="http://aiva.strangled.net/" rel="noopener noreferrer">
           <div class="release-card__top">
             <span class="release-card__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.5 12h17M12 3c2.4 2.5 3.7 5.5 3.7 9s-1.3 6.5-3.7 9c-2.4-2.5-3.7-5.5-3.7-9S9.6 5.5 12 3Z"/></svg>
@@ -191,14 +196,14 @@
 
       <p class="releases__note reveal">
         Ссылки всегда ведут на последний релиз.
-        <a href="https://github.com/yoisssss/fluffy-disco/releases" target="_blank" rel="noopener">Все релизы на GitHub <span aria-hidden="true">↗</span></a>
+        <a href="https://github.com/yoisssss/fluffy-disco/releases" target="_blank" rel="noopener noreferrer">Все релизы на GitHub <span aria-hidden="true">↗</span></a>
       </p>
     </section>
   </main>
 
   <footer class="footer">
     <div class="footer__inner">
-      <span>Aiva Messenger · beta-0.4.2</span>
+      <span>Aiva Messenger · {{APP_VERSION}}</span>
       <span class="footer__made">сделан by yoisss
         <svg class="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3S4.2 15.6 2.5 10.6C1.3 7 3.7 3.8 7.2 3.8c2 0 3.7 1.1 4.8 2.7 1.1-1.6 2.8-2.7 4.8-2.7 3.5 0 5.9 3.2 4.7 6.8-1.7 5-9.5 9.7-9.5 9.7Z" fill="currentColor"/></svg>
       </span>
@@ -242,8 +247,8 @@
       </div>
 
       <div class="ios-dialog__actions">
-        <a class="btn btn--light" href="http://aiva.strangled.net/" target="_blank" rel="noopener">Открыть веб-версию</a>
-        <a class="btn btn--ghost" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa" rel="noopener">Скачать .ipa</a>
+        <a class="btn btn--light" href="http://aiva.strangled.net/" target="_blank" rel="noopener noreferrer">Открыть веб-версию</a>
+        <a class="btn btn--ghost" href="https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa" rel="noopener noreferrer">Скачать .ipa</a>
         <button class="btn btn--text" type="button" data-ios-close>Понятно</button>
       </div>
     </div>

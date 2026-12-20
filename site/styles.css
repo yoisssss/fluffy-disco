@@ -737,6 +737,20 @@ code {
   transition: transform 0.3s var(--ease);
 }
 
+.release-card__sha {
+  display: block;
+  margin-top: 10px;
+  color: var(--soft);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.release-card__sha code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--muted);
+}
+
 .release-card:hover .release-card__action .icon {
   transform: translateY(2px);
 }

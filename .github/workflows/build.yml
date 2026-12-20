@@ -118,20 +118,42 @@ jobs:
             if [ "$i" = "3" ]; then exit 1; fi
           done
 
+      - name: Compute SHA-256 for APK
+        id: sha
+        run: |
+          set -euo pipefail
+          APK=$(find build/apk -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$APK"
+          if [ "$APK" != "build/apk/messenger.apk" ]; then
+            cp -f "$APK" build/apk/messenger.apk
+          fi
+          SHA=$(sha256sum build/apk/messenger.apk | awk '{print $1}')
+          printf '%s  messenger.apk\n' "$SHA" > build/apk/messenger.apk.sha256
+          echo "SHA-256 messenger.apk: $SHA"
+          echo "hash=$SHA" >> "$GITHUB_OUTPUT"
+
       - name: Upload Artifact (для истории)
         uses: actions/upload-artifact@v4
         with:
           name: messenger-apk
-          path: build/apk/*.apk
+          path: |
+            build/apk/messenger.apk
+            build/apk/messenger.apk.sha256
 
-      # Этот шаг создает релиз и прикрепляет к нему APK для прямого скачивания
+      # Этот шаг создает релиз и прикрепляет к нему APK и SHA-256 для прямого скачивания
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         if: github.ref == 'refs/heads/main'
         with:
           tag_name: v${{ github.run_number }}
           name: Release v${{ github.run_number }}
-          files: build/apk/*.apk
+          body: |
+            Aiva Messenger ${{ github.ref_name }}
+
+            SHA-256 `messenger.apk`: `${{ steps.sha.outputs.hash }}`
+          files: |
+            build/apk/messenger.apk
+            build/apk/messenger.apk.sha256
           draft: false
           prerelease: false
 
@@ -145,3 +167,7 @@ jobs:
           curl -s -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
             --data-urlencode chat_id="${TG_CHAT}" \
             --data-urlencode text="Обновлено андроид приложение, скачать можно по ссылке https://clck.ru/3XfewV, ${VER}"
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -f release.jks

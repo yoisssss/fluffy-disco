@@ -10,8 +10,10 @@ import base64
 import datetime
 import hashlib
 import io
+import json
 import mimetypes
 import re
+import unicodedata
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -355,25 +357,52 @@ def guess_file_mime(name: Any, raw_mime: Any = None) -> str:
     return _normalize_file_mime(guessed) or "application/octet-stream"
 
 
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+DANGEROUS_FILE_EXTENSIONS = frozenset({
+    "exe", "bat", "cmd", "com", "scr", "pif", "msi", "cpl", "hta",
+    "vbs", "vbe", "js", "jse", "ps1", "lnk", "reg", "html", "htm", "svg",
+})
+
+
+def _clip_file_name(name: str, limit: int) -> str:
+    if len(name) <= limit:
+        return name
+    stem, dot, ext = name.rpartition(".")
+    if dot and stem and 1 <= len(ext) <= 12:
+        keep = max(1, limit - len(ext) - 1)
+        name = stem[:keep].rstrip(" .") + "." + ext.lower()
+    else:
+        name = name[:limit].rstrip(" .")
+    return name
+
+
 def safe_file_name(
     raw: Any,
     fallback: str = "aiva_file",
     max_length: int = FILE_NAME_MAX_LENGTH,
 ) -> str:
-    """Безопасное имя файла без путей и запрещённых символов."""
+    """Безопасное имя файла без путей, управляющих символов и опасных расширений."""
     text = str(raw or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
+    # Удаляем невидимые форматирующие символы (включая bidi-override и zero-width),
+    # чтобы имя не могло визуально маскировать расширение или путь.
+    text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
     text = re.sub(r'[\x00-\x1f\x7f<>:"/\\|?*]+', "_", text)
     text = re.sub(r"\s+", " ", text).strip(" .")
     if not text or text in (".", ".."):
         return fallback
     limit = max(1, int(max_length))
-    if len(text) > limit:
-        stem, dot, ext = text.rpartition(".")
-        if dot and stem and 1 <= len(ext) <= 12:
-            keep = max(1, limit - len(ext) - 1)
-            text = stem[:keep].rstrip(" .") + "." + ext.lower()
-        else:
-            text = text[:limit].rstrip(" .")
+    text = _clip_file_name(text, limit)
+    stem = text.rsplit(".", 1)[0] if "." in text else text
+    if stem.strip(" .").upper() in WINDOWS_RESERVED_NAMES:
+        text = _clip_file_name("_" + text, limit)
+    extension = text.rsplit(".", 1)[1].lower() if "." in text and text.rsplit(".", 1)[1] else ""
+    if extension in DANGEROUS_FILE_EXTENSIONS:
+        text = _clip_file_name(text + ".txt", limit)
+    text = text.strip(" .")
     return text or fallback
 
 
@@ -1031,6 +1060,185 @@ def admin_session_payload(
         "key_hash": sha256_hex(key),
         "expires_at": started_at + int(ttl_ms),
     }
+
+
+# ---------------------------------------------------------------------------
+# Проверка URL базы, редакция секретов в логах, сессия и SHA-256 обновлений
+# ---------------------------------------------------------------------------
+
+MIN_PASSWORD_LENGTH = 6
+SESSION_TOKEN_MAX_LENGTH = 4096
+SESSION_EMAIL_MAX_LENGTH = 254
+SESSION_NAME_MAX_LENGTH = 60
+UID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def is_valid_uid(value: Any) -> bool:
+    """True для uid допустимого формата Firebase (1..128 символов)."""
+    return isinstance(value, str) and bool(UID_RE.fullmatch(value))
+
+
+def valid_session_payload(token: Any, email: Any, uid: Any, name: Any) -> dict[str, str] | None:
+    """Проверяет поля сохраняемой сессии; возвращает нормализованную копию или None."""
+    if not all(isinstance(value, str) for value in (token, email, uid, name)):
+        return None
+    normalized_email = normalize_email(email)
+    normalized_name = name.strip()
+    if not token or len(token) > SESSION_TOKEN_MAX_LENGTH:
+        return None
+    if not normalized_email or len(normalized_email) > SESSION_EMAIL_MAX_LENGTH:
+        return None
+    if not is_valid_email(normalized_email):
+        return None
+    if not is_valid_uid(uid):
+        return None
+    if not normalized_name or len(normalized_name) > SESSION_NAME_MAX_LENGTH:
+        return None
+    return {"token": token, "email": normalized_email, "uid": uid, "name": normalized_name}
+
+
+def parse_session_payload(raw: Any) -> dict[str, str] | None:
+    """Разбирает JSON/словарь сессии и отбрасывает некорректные или лишние поля."""
+    if isinstance(raw, str):
+        try:
+            obj = json.loads(raw)
+        except Exception:
+            return None
+    elif isinstance(raw, dict):
+        obj = raw
+    else:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    return valid_session_payload(obj.get("token"), obj.get("email"), obj.get("uid"), obj.get("name"))
+
+
+def password_error(password: Any) -> str | None:
+    """Возвращает текст ошибки для пароля или None, если пароль допустим.
+
+    Пароль не обрезается по краям: пробелы и Unicode-символы являются его частью.
+    """
+    if not isinstance(password, str) or not password:
+        return "Введите пароль"
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return f"Пароль должен быть не короче {MIN_PASSWORD_LENGTH} символов"
+    return None
+
+
+def firebase_auth_error_message(raw: Any) -> str:
+    """Понятное пользователю сообщение без раскрытия кодов Firebase Auth."""
+    code = str(raw or "").upper()
+    if "USER_DISABLED" in code:
+        return "Аккаунт заблокирован. Обратитесь к администратору."
+    if any(token in code for token in ("INVALID_LOGIN_CREDENTIALS", "INVALID_PASSWORD", "EMAIL_NOT_FOUND")):
+        return "Неверный email или пароль"
+    if "EMAIL_EXISTS" in code:
+        return "Не удалось создать аккаунт с этими данными. Проверьте email или войдите."
+    if "WEAK_PASSWORD" in code:
+        return f"Пароль слишком простой — выберите более надёжный (минимум {MIN_PASSWORD_LENGTH} символов)"
+    if "INVALID_EMAIL" in code or "MISSING_EMAIL" in code:
+        return "Введите корректный email (например, name@example.com)"
+    if "MISSING_PASSWORD" in code:
+        return "Введите пароль"
+    if "TOO_MANY_ATTEMPTS" in code:
+        return "Слишком много попыток. Подождите немного и попробуйте снова."
+    if "OPERATION_NOT_ALLOWED" in code or "PASSWORD_LOGIN_DISABLED" in code:
+        return "Вход по паролю временно недоступен. Попробуйте позже."
+    if "INVALID_ID_TOKEN" in code or "TOKEN_EXPIRED" in code or "INVALID_REFRESH_TOKEN" in code:
+        return "Сессия истекла — войдите заново."
+    if "NETWORK" in code or "TIMEOUT" in code:
+        return "Нет соединения — проверьте интернет и попробуйте снова."
+    return "Не удалось выполнить действие. Проверьте данные и попробуйте снова."
+
+
+def is_db_url(url: Any, db_url: str) -> bool:
+    """Строгая проверка: URL принадлежит ровно той же схеме/хосту и пути БД."""
+    if not isinstance(url, str) or not isinstance(db_url, str):
+        return False
+    try:
+        target = urlsplit(url)
+        base = urlsplit(db_url)
+    except Exception:
+        return False
+    if not target.scheme or not base.scheme or target.scheme.lower() != base.scheme.lower():
+        return False
+    if not target.netloc or not base.netloc or target.netloc.lower() != base.netloc.lower():
+        return False
+    if target.username is not None or target.password is not None:
+        return False
+    base_path = base.path.rstrip("/")
+    target_path = target.path or "/"
+    if base_path:
+        return target_path == base_path or target_path.startswith(base_path + "/")
+    return target_path.startswith("/")
+
+
+def strip_auth_param(url: Any) -> str:
+    """Убирает параметр ``auth`` из URL, чтобы токен не попал в логи."""
+    if not isinstance(url, str) or not url:
+        return ""
+    try:
+        parts = urlsplit(url)
+        query = [
+            (key, value)
+            for key, value in parse_qsl(parts.query, keep_blank_values=True)
+            if key.lower() != "auth"
+        ]
+        return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+    except Exception:
+        return re.sub(r"([?&])auth=[^&#]*&?", r"\1", url).rstrip("?&")
+
+
+def normalize_sha256(value: Any) -> str:
+    """Нормализует SHA-256 hex к нижнему регистру или возвращает пустую строку."""
+    if not isinstance(value, str):
+        return ""
+    normalized = value.strip().lower()
+    return normalized if SHA256_RE.fullmatch(normalized) else ""
+
+
+def sha256_file_hex(path: str, chunk_size: int = 1024 * 1024) -> str:
+    """Считает SHA-256 файла потоково, не загружая его целиком в память."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def update_sha256_for_platform(raw: Any, platform: str) -> str:
+    """Достаёт ожидаемый SHA-256 для платформы из settings/update_sha256.
+
+    Поддерживается как одна строка для всех платформ, так и объект с ключами
+    windows/android (допускаются синонимы exe/apk).
+    """
+    if isinstance(raw, str):
+        return normalize_sha256(raw)
+    if not isinstance(raw, dict):
+        return ""
+    keys = {"windows": ("windows", "win", "exe"), "android": ("android", "apk")}.get(platform, (platform,))
+    for key in keys:
+        if key in raw:
+            value = normalize_sha256(raw.get(key))
+            if value:
+                return value
+    return ""
+
+
+def verify_sha256_file(path: str, expected: Any) -> bool:
+    """True, только если SHA-256 файла совпадает с ожидаемым 64-hex значением."""
+    expected_hex = normalize_sha256(expected)
+    if not expected_hex:
+        return False
+    try:
+        actual = sha256_file_hex(path)
+    except OSError:
+        return False
+    return actual == expected_hex
 
 
 def with_auth_param(url: str, token: str | None) -> str:

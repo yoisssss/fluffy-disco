@@ -7,6 +7,22 @@
   const dialog = document.getElementById('ios-dialog');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+  // External links opened in a new tab must never get window.opener access,
+  // including links which scripts add to the page after initial render.
+  const hardenExternalLinks = (scope) => {
+    (scope || document).querySelectorAll('a[target="_blank"]').forEach((link) => {
+      const rel = new Set((link.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+      rel.add('noopener');
+      rel.add('noreferrer');
+      link.setAttribute('rel', Array.from(rel).join(' '));
+    });
+  };
+  hardenExternalLinks(document);
+  if ('MutationObserver' in window) {
+    const linkObserver = new MutationObserver(() => hardenExternalLinks(document));
+    linkObserver.observe(document.body, { childList: true, subtree: true });
+  }
+
   // Keep the header legible once the page starts scrolling. Throttle to one
   // style update per animation frame so scrolling stays cheap.
   let headerFrame = 0;
