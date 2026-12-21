@@ -123,9 +123,10 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.5.2"
+APP_VERSION = "beta-0.5.3"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
+IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
 UPDATE_MAX_BYTES = 300 * 1024 * 1024
 
 if "--self-test" in sys.argv:
@@ -343,6 +344,8 @@ def main(page: ft.Page):
     _register_page_service(image_picker)
     file_picker = ft.FilePicker()
     _register_page_service(file_picker)
+    url_launcher = ft.UrlLauncher()
+    _register_page_service(url_launcher)
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -806,11 +809,33 @@ def main(page: ft.Page):
             page.run_task(download_update)
         p = palette(page.theme_mode == ft.ThemeMode.DARK)
         if is_ios():
+            def open_ios_update(e):
+                update_dialog.open = False
+                page.update()
+
+                async def _launch_ios_update():
+                    try:
+                        await url_launcher.launch_url(
+                            IOS_UPDATE_URL,
+                            mode=ft.LaunchMode.EXTERNAL_APPLICATION,
+                        )
+                    except Exception as ex:
+                        log.debug("ios update launch_url: %s", ex)
+
+                page.run_task(_launch_ios_update)
+
             update_dialog = cosmic_dialog(
                 "Доступно обновление",
-                body_text(f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. Обновите приложение через App Store или TestFlight.", p),
+                body_text(
+                    f"Версия в базе: {db_ver}, у вас: {APP_VERSION}. "
+                    "Новый IPA откроется для скачивания в браузере.",
+                    p,
+                ),
                 p,
-                actions=[primary_button("Понятно", p, on_click=later)],
+                actions=[
+                    ghost_button("Позже", p, on_click=later),
+                    primary_button("Скачать", p, on_click=open_ios_update),
+                ],
             )
         elif is_windows():
             update_dialog = cosmic_dialog(

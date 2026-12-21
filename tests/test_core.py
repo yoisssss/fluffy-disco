@@ -711,19 +711,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_5_2():
+def test_current_release_version_is_beta_0_5_3():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.5.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.5.3"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.3"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.3"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.5.2 -> 0.5.2" in ios_workflow
+    assert "beta-0.5.3 -> 0.5.3" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.5.2" in ios_docs
-    assert "`beta-0.5.2` → `0.5.2`" in ios_docs
+    assert "CFBundleShortVersionString = 0.5.3" in ios_docs
+    assert "`beta-0.5.3` → `0.5.3`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -731,6 +731,22 @@ def test_current_release_version_is_beta_0_5_2():
     assert 'bundle_id = "com.yoisss.aiva"' in pyproject
     assert 'bundle_id = "com.yoisss.messenger"' in pyproject
     assert "com.nonghyup.nheconomy.mdm" not in pyproject
+
+
+def test_ios_update_opens_ipa_link_in_external_browser():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'IOS_UPDATE_URL = "https://clck.ru/3XmPXK"' in source
+    assert "url_launcher = ft.UrlLauncher()" in source
+    assert "_register_page_service(url_launcher)" in source
+    assert "await url_launcher.launch_url(" in source
+    assert "IOS_UPDATE_URL," in source
+    assert "mode=ft.LaunchMode.EXTERNAL_APPLICATION" in source
+    assert "App Store" not in source
+    assert "TestFlight" not in source
+    docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
+    assert "https://clck.ru/3XmPXK" in docs
+    assert "во внешнем браузере" in docs
 
 
 def test_video_extension_is_declared_for_all_builds():
@@ -776,7 +792,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.5.2",
+        "beta-0.5.3",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -837,8 +853,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.2"
-    assert cmd[cmd.index("--file-version") + 1] == "0.5.2.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.3"
+    assert cmd[cmd.index("--file-version") + 1] == "0.5.3.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
