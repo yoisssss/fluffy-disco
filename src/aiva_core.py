@@ -12,7 +12,9 @@ import hashlib
 import io
 import json
 import mimetypes
+import os
 import re
+import shutil
 import threading
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
@@ -69,6 +71,43 @@ def version_tuple(value: Any) -> tuple[tuple[int, ...], tuple[int, ...]]:
         return (tuple(numbers), letters)
     except Exception:
         return ((0,), ())
+
+
+VERSION_STALE_GAP = 3
+
+
+def is_version_stale(app_version: Any, latest_version: Any, min_gap: int = VERSION_STALE_GAP) -> bool:
+    """True, если версия приложения отстала от актуальной минимум на ``min_gap``.
+
+    Сравниваются числовые компоненты версии; буквенный суффикс после цифр
+    переводится в номер (как в :func:`version_tuple`). Если у приложения более
+    старые major/minor, оно считается устаревшим. Некорректные или пустые
+    значения не блокируют приложение.
+    """
+    try:
+        app_parts = tuple(version_tuple(app_version)[0])
+        latest_parts = tuple(version_tuple(latest_version)[0])
+    except Exception:
+        return False
+    if not app_parts or not latest_parts:
+        return False
+    try:
+        gap = max(1, int(min_gap))
+    except (TypeError, ValueError):
+        gap = VERSION_STALE_GAP
+
+    def normalized(parts: tuple[int, ...]) -> tuple[int, int, int]:
+        values = list(parts[:3])
+        values.extend([0] * (3 - len(values)))
+        return values[0], values[1], values[2]
+
+    app_num = normalized(app_parts)
+    latest_num = normalized(latest_parts)
+    if latest_num <= app_num:
+        return False
+    if latest_num[:2] != app_num[:2]:
+        return latest_num[:2] > app_num[:2]
+    return latest_num[2] - app_num[2] >= gap
 
 
 def dm_chat_key(uid_a: str, uid_b: str) -> str:
@@ -1241,6 +1280,72 @@ def verify_sha256_file(path: str, expected: Any) -> bool:
     except OSError:
         return False
     return actual == expected_hex
+
+
+UPDATE_DIR_PREFIX = "aiva_update_"
+UPDATE_FILE_NAMES = ("aiva_update.apk", "aiva_update.exe")
+
+
+def cleanup_update_leftovers(roots: Any, prefix: str = UPDATE_DIR_PREFIX) -> int:
+    """Удаляет оставшиеся после обновления папки ``aiva_update_*`` и файлы обновления.
+
+    Нужно на Android: после установки обновления старая версия процесса может
+    не успеть удалить скачанный APK, поэтому при следующем запуске приложения
+    временные папки обновления вычищаются из каталогов хранилища приложения.
+    Симлинки, чужие файлы и каталоги вне переданных корней не затрагиваются.
+    Возвращает количество удалённых элементов.
+    """
+    if not isinstance(prefix, str) or not prefix:
+        return 0
+    if os.sep in prefix or (os.altsep and os.altsep in prefix):
+        return 0
+    if isinstance(roots, (str, bytes, os.PathLike)):
+        root_values = [roots]
+    elif isinstance(roots, (list, tuple, set)):
+        root_values = list(roots)
+    else:
+        return 0
+    removed = 0
+    seen: set[str] = set()
+    for root in root_values:
+        try:
+            root_real = os.path.realpath(os.fsdecode(os.fspath(root)))
+        except (OSError, TypeError, ValueError):
+            continue
+        if not root_real or root_real in seen:
+            continue
+        try:
+            if not os.path.isdir(root_real) or os.path.islink(root_real):
+                continue
+        except OSError:
+            continue
+        seen.add(root_real)
+        try:
+            entries = list(os.scandir(root_real))
+        except OSError:
+            continue
+        for entry in entries:
+            is_dir_cleanup = entry.name.startswith(prefix)
+            is_file_cleanup = entry.name in UPDATE_FILE_NAMES
+            if not is_dir_cleanup and not is_file_cleanup:
+                continue
+            try:
+                if entry.is_symlink():
+                    continue
+                path_real = os.path.realpath(entry.path)
+                if os.path.commonpath([root_real, path_real]) != root_real:
+                    continue
+                if is_dir_cleanup and entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(path_real, ignore_errors=True)
+                elif is_file_cleanup and entry.is_file(follow_symlinks=False):
+                    os.remove(path_real)
+                else:
+                    continue
+                if not os.path.exists(path_real):
+                    removed += 1
+            except (OSError, ValueError):
+                continue
+    return removed
 
 
 UPDATE_PARALLEL_THREADS = 8

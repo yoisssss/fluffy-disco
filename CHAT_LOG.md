@@ -1200,3 +1200,30 @@ altstore сертификат хз какой, и да публикацию ipa 
 - проверено, что `https://clck.ru/3XmPXK` отвечает 200 и перенаправляет на `aiva-ios.ipa` (51 057 372 байта, `application/octet-stream`);
 - версия поднята до `beta-0.5.3` в `pyproject.toml`, `APP_VERSION` в `src/main.py` и `src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml` и тестах; обновлены документация iOS/Windows и добавлен тест на внешнее открытие iOS-ссылки;
 - локально `ruff`, `pytest` — 148 passed, `compileall`, `node --check site/app.js`, JSON-валидация и `git diff --check`.
+
+### Пользователь
+И ещё сделай, чтобы если версия приложения отстаёт на 3 версии, то будет нельзя пользоваться приложением и просто будет заглушка «Версия устарела. Обновите приложение», и снизу кнопка «Обновить», и сделай билд `beta-0.5.4`, и сделай, чтобы в тгк про конец сборки `.ipa` тоже писало.
+
+### opencode (deepseek)
+Подготовлен выпуск `beta-0.5.4`:
+- в `src/aiva_core.py` добавлены `VERSION_STALE_GAP = 3` и `is_version_stale(app_version, latest_version, min_gap=3)`: сравнивает числовые компоненты версии (с учётом буквенных суффиксов), блокирует при отставании на 3+ patch-версии или при более старом major/minor; некорректные/пустые версии не блокируют приложение;
+- в `src/main.py` и `src/main_web.py` добавлен блокирующий экран `show_version_expired()` с текстами «Версия устарела.» / «Обновите приложение.» и кнопкой «Обновить»: на iOS она открывает `https://clck.ru/3XmPXK` во внешнем браузере, на Android/Windows запускает загрузку обновления, в web перезагружает приложение; экран проверяется при запуске и периодически (раз в 30 секунд), при срабатывании сессия очищается, presence снимается, а обычные запросы/экран входа недоступны;
+- версия поднята до `beta-0.5.4` в `pyproject.toml`, `APP_VERSION` в `src/main.py` и `src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml`, тестах; документация дополнена про блокировку устаревших версий;
+- в `.github/workflows/build-ios.yml` после прикрепления IPA к релизу добавлен шаг «Telegram - post about iOS release», который через `TG_BOT_TOKEN`/`TG_CHAT_ID` отправляет сообщение о собранном IPA со ссылкой `https://clck.ru/3XmPXK` и версией из `pyproject.toml` (без `grep -P`, чтобы работало на macOS);
+- добавлены тесты на `is_version_stale`, наличие блокирующего экрана в native/web и Telegram-шаг для IPA; локально `ruff`, `pytest` — 162 passed, `compileall`, `node --check site/app.js`, JSON/YAML-валидация, `git diff --check`.
+
+### opencode (deepseek)
+Завершена проверка релиза `v158` (`beta-0.5.3`) и подготовки `beta-0.5.4`:
+- `Deploy Web` run `50778159695` завершён успешно; `releases.json` и `http://aiva.strangled.net/` показывают `beta-0.5.3`, `v158` и актуальные SHA-256;
+- production Firebase обновлён напрямую через авторизованную консоль: `/settings/version` = `beta-0.5.3`, `/settings/maintenance` = `0`, `/settings/update_sha256` = `{"android":"5ef111ce09c724b3843e1b37ddcfe5e2620c39951df3062587d06c765b913011","ios":"85bc32e64e56ea7fc0c3b702631a2714052d89270fa551672c094dbf26746ec0","windows":"34b34860eebb4304587ae25773bb6a969c1078bc84ca6044cdbe9756a95bd17b"}` — значения совпадают с ассетами `v158`;
+- в подготовке `beta-0.5.4` исправлена блокировка устаревшей версии: добавлен флаг `version_expired`, `show_version_expired()` снимает presence до включения `is_maintenance`, а `show_login()`, `show_maintenance()`, `show_verify_screen()`, `maintenance_watch()`, `maintenance_kick()`, `do_login()`, `do_register()` и `build_main_layout()` не дают обойти или понизить экран «Версия устарела.» до экрана входа/техработ.
+
+### Пользователь
+сделай чтобы файл обновления после обновления в папке приложения удалялся на android и сделай билд beta-0.5.5
+
+### opencode (deepseek)
+Подготовлен выпуск `beta-0.5.5` (включает блокировку устаревших версий, Telegram-уведомление о готовой iOS-сборке и очистку файла обновления на Android):
+- в `src/aiva_core.py` добавлена `cleanup_update_leftovers(roots, prefix="aiva_update_")`: безопасно удаляет оставшиеся папки `aiva_update_*` и файлы `aiva_update.apk`/`aiva_update.exe` только в переданных каталогах, пропуская симлинки, чужие файлы и пути вне корня;
+- в `src/main.py` добавлена `_update_cleanup_roots()` (каталоги `FLET_APP_STORAGE_TEMP`, `FLET_APP_STORAGE_CACHE`, `FLET_APP_STORAGE_DATA` и системный temp) и очистка при запуске на Android/не-Windows/не-iOS; `_keep_dir` теперь выставляется только после успешного запуска установщика/EXE, поэтому при ошибке временная папка удаляется сразу, а после успешного обновления Android-файл удаляется при следующем запуске приложения;
+- версия поднята до `beta-0.5.5` в `pyproject.toml`, `APP_VERSION` в `src/main.py` и `src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml` и тестах; в `WINDOWS_SETUP.md` описана очистка Android-файла обновления;
+- добавлены тесты на очистку временных файлов обновления и guard-ы блокировки устаревшей версии; локально `ruff`, `pytest` — 164 passed, `compileall`, `node --check site/app.js`, `git diff --check`.

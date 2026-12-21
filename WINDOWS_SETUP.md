@@ -12,7 +12,7 @@ workflow `.github/workflows/build-windows.yml`, а также запускает
    `build/windows-portable/aiva-windows.exe`. Установщик Inno Setup больше не
    используется: приложение не устанавливается в систему.
 3. Проверяет PE-заголовок, размер, метаданные (`ProductName = Aiva`,
-   `ProductVersion = beta-0.5.3`) и запускает `aiva-windows.exe --self-test` —
+   `ProductVersion = beta-0.5.5`) и запускает `aiva-windows.exe --self-test` —
    распаковка и импорт зависимостей без открытия окна.
 4. Если в GitHub Secrets заданы `WINDOWS_CERTIFICATE_BASE64` и
    `WINDOWS_CERTIFICATE_PASSWORD`, шаг «Sign portable EXE (optional)» подписывает
@@ -89,14 +89,14 @@ https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.e
 
 ## Версия и обновления
 
-- Актуальная версия — `beta-0.5.3` в `pyproject.toml` и `APP_VERSION` в
+- Актуальная версия — `beta-0.5.5` в `pyproject.toml` и `APP_VERSION` в
   `src/main.py`. Для метаданных EXE она переводится в числовой вид:
-  `beta-0.5.3` → `FileVersion 0.5.3.0`, при этом `ProductVersion = beta-0.5.3`.
+  `beta-0.5.5` → `FileVersion 0.5.5.0`, при этом `ProductVersion = beta-0.5.5`.
   Буквенный компонент после цифр поддерживается как продолжение версии:
   `beta-0.2.b` → `0.2.11.0` (`a` → 10, `b` → 11 и т. д.).
-- В Firebase `/settings/version` для этой сборки выставляется `beta-0.5.3`.
+- В Firebase `/settings/version` для этой сборки выставляется `beta-0.5.5`.
   Старые Android-клиенты `beta-0.2.9` сравнивают только числовую часть и видят
-  `0.5.3 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
+  `0.5.5 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
   также корректно сравнивает буквенные суффиксы (`beta-0.2.b` > `beta-0.2.9`).
 - Windows-клиент при появлении более новой версии в `/settings/version`
   предлагает скачать портативный EXE `aiva-windows.exe` из последнего релиза,
@@ -106,5 +106,13 @@ https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.e
   проверяет SHA-256 и открывает системный установщик; iOS показывает диалог
   обновления, кнопка «Скачать» открывает `https://clck.ru/3XmPXK` во внешнем
   браузере (без загрузки IPA внутри приложения).
+- Если версия приложения отстаёт от `/settings/version` на 3 и более версии
+  (или у приложения более старые major/minor), вместо приложения показывается
+  блокирующий экран «Версия устарела.» / «Обновите приложение.» с кнопкой
+  «Обновить» (на Windows/Android она запускает загрузку обновления, на iOS
+  открывает `https://clck.ru/3XmPXK` в браузере).
+- На Android после запуска обновлённого приложения оставшаяся временная папка
+  `aiva_update_*` со скачанным APK удаляется из хранилища приложения, чтобы
+  файл обновления не оставался на устройстве.
 - Используются только Firebase/Google-сервисы; собственного бэкенда и Firebase
   Storage нет. Секреты и ключи подписи в репозиторий не попадают.
