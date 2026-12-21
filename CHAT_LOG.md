@@ -1190,3 +1190,13 @@ altstore сертификат хз какой, и да публикацию ipa 
 - GitHub Actions на `69f610f`: `Build Android APK` (`50668054324`), `Build Windows EXE` (`50668054205`), `Build iOS IPA` (`50668054341`) — success; релиз `v157` (`beta-0.5.2`) содержит `messenger.apk` (94 932 912 байт, SHA-256 `efc95798345cec0f43f03e3e026dfffb76eef5754462012c66ed4eb94db37ec9`), `aiva-windows.exe` (77 835 466 байт, `a154ba1fb0f23ddc971422bf480f189095bfd82e455c01bcf8d41876c4f08f70`) и `aiva-ios.ipa` (51 057 372 байта, `aed166e97d2beb7506e5ddb1f60d8adf203fae1652901f77398e4a0ac43ffd38`);
 - `Deploy Web` перезапущен после публикации релиза (`50668054259`), лендинг проверен: `beta-0.5.2`, `v157`, все три SHA-256 и отсутствие старых значений;
 - в Firebase проверено: `/settings/version` = `beta-0.5.2`, `/settings/maintenance` = `0`, `/settings/update_sha256` обновлён на SHA-256 релиза `v157` (windows/android/ios) — значения совпадают с ассетами релиза.
+
+### Пользователь
+Смотри, если есть обновление, то на айфоне именно в приложении ссылка должна вести на `https://clck.ru/3XmPXK` (это `.ipa` файл), и просто открывать её в браузере и всё, и сделай билд `beta-0.5.3`.
+
+### opencode (deepseek)
+Подготовлен выпуск `beta-0.5.3`:
+- в `src/main.py` добавлена константа `IOS_UPDATE_URL = "https://clck.ru/3XmPXK"`, зарегистрирован сервис `ft.UrlLauncher()`; в iOS-диалоге обновления кнопка «Скачать» (и «Позже») закрывает диалог и через `launch_url(..., mode=ft.LaunchMode.EXTERNAL_APPLICATION)` открывает ссылку во внешнем браузере, без загрузки IPA и установки внутри приложения; текст про App Store/TestFlight убран;
+- проверено, что `https://clck.ru/3XmPXK` отвечает 200 и перенаправляет на `aiva-ios.ipa` (51 057 372 байта, `application/octet-stream`);
+- версия поднята до `beta-0.5.3` в `pyproject.toml`, `APP_VERSION` в `src/main.py` и `src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml` и тестах; обновлены документация iOS/Windows и добавлен тест на внешнее открытие iOS-ссылки;
+- локально `ruff`, `pytest` — 148 passed, `compileall`, `node --check site/app.js`, JSON-валидация и `git diff --check`.
