@@ -1235,3 +1235,13 @@ altstore сертификат хз какой, и да публикацию ipa 
 - релиз `v160` содержит: `messenger.apk` 94 939 008 байт SHA-256 `1bd0429d177764070b5e8f17255fcf0e4db0ea294808ef9f959c4e9d96edff74`, `aiva-windows.exe` 77 838 527 байт SHA-256 `401e8ae53bb1bbcc4f6c332b9dd4933875d9668568068b4ddf4b1bf8977e6d68`, `aiva-ios.ipa` 51 065 176 байт SHA-256 `68410bd5278fe2ef7650f0cfeb566fa1b155a2c4d2983f3aeb4b2df4af3f9411` (и `.sha256`-файлы);
 - production Firebase обновлён напрямую через авторизованную консоль: `/settings/version` = `beta-0.5.5`, `/settings/maintenance` = `0`, `/settings/update_sha256` = `{"android":"1bd0429d177764070b5e8f17255fcf0e4db0ea294808ef9f959c4e9d96edff74","ios":"68410bd5278fe2ef7650f0cfeb566fa1b155a2c4d2983f3aeb4b2df4af3f9411","windows":"401e8ae53bb1bbcc4f6c332b9dd4933875d9668568068b4ddf4b1bf8977e6d68"}` — проверено публичным GET `/settings/version.json`, `/settings/update_sha256.json`, `/settings/maintenance.json`;
 - `Deploy Web` перезапущен после публикации релиза (attempt 2, run `50782597550`): `site/releases.json` и `https://yoisssss.github.io/fluffy-disco/site/` показывают `beta-0.5.5`, `v160` и все три актуальных SHA-256, старых `beta-0.5.3`/`v158` нет; `http://aiva.strangled.net/` не изменялся.
+
+### Пользователь
+сделай чтобы при скачивании обновления писалось примерное время и сделай билд beta-0.5.6
+
+### opencode (deepseek)
+Подготовлен выпуск `beta-0.5.6` с оценкой оставшегося времени загрузки обновления:
+- в `src/aiva_core.py` добавлены `estimate_download_eta` (оценка оставшихся секунд по средней скорости), `format_duration_short` («45 с», «1 мин 5 с», «1 ч 3 мин») и `format_download_eta` («Осталось примерно: …», «Осталось меньше секунды»);
+- в `src/main.py` в диалог «Загрузка обновления» добавлена строка `dl_eta`; общий обработчик `_render_download_progress` обновляет прогресс, процент и примерное оставшееся время и для параллельной Android-загрузки, и для последовательной Windows-загрузки (при отсутствии `Content-Length` показывается «неизвестно», до накопления статистики — «оцениваем…»);
+- версия поднята до `beta-0.5.6` в `pyproject.toml`, `APP_VERSION` в `src/main.py`/`src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml` и тестах; в `WINDOWS_SETUP.md` добавлено описание отображения примерного времени;
+- добавлены тесты на оценку/форматирование ETA и наличие ETA в диалоге загрузки; локально `ruff`, `pytest` — 166 passed, `compileall`, `node --check site/app.js`, JSON/YAML-валидация, `git diff --check`.

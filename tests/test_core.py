@@ -33,9 +33,12 @@ from aiva_core import (  # noqa: E402
     decode_video_data_url,
     dm_chat_key,
     download_parallel_ranges,
+    estimate_download_eta,
     file_download_data,
     file_download_filename,
     firebase_auth_error_message,
+    format_download_eta,
+    format_duration_short,
     format_file_size,
     format_message_time,
     guess_file_mime,
@@ -723,6 +726,51 @@ def test_format_file_size():
     assert format_file_size(-1) == ""
 
 
+def test_download_eta_estimation_and_formatting():
+    assert estimate_download_eta(50, 100, 5) == 5
+    assert estimate_download_eta(25, 100, 10) == 30
+    assert estimate_download_eta(100, 100, 5) == 0
+    assert estimate_download_eta(0, 100, 5) is None
+    assert estimate_download_eta(50, 0, 5) is None
+    assert estimate_download_eta(50, 100, 0) is None
+    assert estimate_download_eta(50, 100, -1) is None
+    assert estimate_download_eta("bad", 100, 5) is None
+    assert estimate_download_eta(float("nan"), 100, 5) is None
+    assert estimate_download_eta(float("inf"), 100, 5) is None
+    assert format_duration_short(0) == "0 с"
+    assert format_duration_short(45) == "45 с"
+    assert format_duration_short(60) == "1 мин"
+    assert format_duration_short(65) == "1 мин 5 с"
+    assert format_duration_short(3600) == "1 ч"
+    assert format_duration_short(3660) == "1 ч 1 мин"
+    assert format_duration_short(-1) == ""
+    assert format_duration_short("bad") == ""
+    assert format_download_eta(50, 100, 5) == "Осталось примерно: 5 с"
+    assert format_download_eta(30, 100, 10) == "Осталось примерно: 23 с"
+    assert format_download_eta(100, 100, 5) == "Осталось меньше секунды"
+    assert format_download_eta(0, 100, 5) == ""
+
+
+def test_update_download_dialog_shows_estimated_remaining_time():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "src" / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        "format_download_eta,",
+        'dl_eta = body_text("Осталось примерно: оцениваем…", p, size=12)',
+        "def _render_download_progress(written, total, started_at):",
+        "format_download_eta(written, total, elapsed)",
+        "_render_download_progress(written, total, started_at)",
+        "dl_pb",
+        "dl_pct",
+        "dl_eta",
+    ):
+        assert snippet in text, snippet
+    assert text.count("_render_download_progress(written, total, started_at)") >= 2
+    assert "Осталось примерно: неизвестно" in text
+    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
+    assert "примерное оставшееся время" in docs
+
+
 def test_message_text_for_send_with_file():
     file_payload = make_file_payload(b"abc", "doc.pdf")
     assert FILE_TEXT_FALLBACK == "Файл"
@@ -764,19 +812,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_5_5():
+def test_current_release_version_is_beta_0_5_6():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.5.5"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.5"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.5"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.5.6"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.6"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.6"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.5.5 -> 0.5.5" in ios_workflow
+    assert "beta-0.5.6 -> 0.5.6" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.5.5" in ios_docs
-    assert "`beta-0.5.5` → `0.5.5`" in ios_docs
+    assert "CFBundleShortVersionString = 0.5.6" in ios_docs
+    assert "`beta-0.5.6` → `0.5.6`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -881,7 +929,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.5.5",
+        "beta-0.5.6",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -942,8 +990,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.5"
-    assert cmd[cmd.index("--file-version") + 1] == "0.5.5.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.6"
+    assert cmd[cmd.index("--file-version") + 1] == "0.5.6.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
