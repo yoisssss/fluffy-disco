@@ -11,7 +11,7 @@ Android-сборка APK остаётся без изменений (`.github/wo
    секреты сертификата workflow не использует.
 2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
 3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
-   com.yoisss.aiva`, `CFBundleShortVersionString = 0.5.6`) и
+   com.yoisss.aiva`, `CFBundleShortVersionString = 0.6.0`) и
    `CFBundleVersion`.
 4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
    Release, что и Android APK, под именем `aiva-ios.ipa`; рядом публикуется
@@ -54,12 +54,12 @@ workflow их не читает и подпись не выполняет. Пр�
 ### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.5.6` → `0.5.6` (буквенный компонент после цифр тоже считается
+  `beta-0.6.0` → `0.6.0` (буквенный компонент после цифр тоже считается
   продолжением версии: например, `beta-0.3.a` → `0.3.10`, `a` → 10,
   `b` → 11 и т. д.).
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.5.6`
-  в БД выставляется `beta-0.5.6`, чтобы старые клиенты `beta-0.2.9` увидели
+- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.6.0`
+  в БД выставляется `beta-0.6.0`, чтобы старые клиенты `beta-0.2.9` увидели
   обновление.
 - Bundle id приложения — `com.yoisss.aiva` (в `pyproject.toml`,
   `build-ios.yml` и проверке `Info.plist`).
@@ -92,8 +92,17 @@ GitHub Pages: `https://yoisssss.github.io/fluffy-disco/`. Публичный а�
 - добавляет в `index.html` метатеги `theme-color`,
   `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`,
   `apple-mobile-web-app-title` и ссылку на manifest;
-- создаёт `sw.js` с network-only обработчиком (без precache) и регистрирует его,
-  чтобы после обновлений сайта не залипала старая версия из кеша.
+- создаёт `sw.js` с network-only обработчиком (без precache) и регистрирует его
+  через внешний `aiva-pwa.js`, чтобы после обновлений сайта не залипала старая
+  версия из кеша;
+- добавляет в `index.html` Content-Security-Policy (`default-src 'self'`,
+  `script-src` с хешами инлайн-скриптов и `'wasm-unsafe-eval'`, без
+  `unsafe-inline`/`unsafe-eval` для скриптов; `connect-src` только к Firebase
+  Auth/RTDB и DNS-сервисам). Веб-сборка собирается с `--no-cdn`, поэтому
+  сторонние CDN не нужны;
+- веб-клиент хранит сессию только в памяти страницы: refresh token не пишется в
+  `localStorage`, IndexedDB или `SharedPreferences`, после перезагрузки нужно
+  войти заново. Старые сохранённые ключи удаляются внешним `aiva-pwa.js`.
 
 Как добавить ярлык на iPhone:
 

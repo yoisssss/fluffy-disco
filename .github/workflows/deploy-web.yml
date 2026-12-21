@@ -66,7 +66,7 @@ jobs:
       - name: Build Web
         run: |
           pip install flet[all] flet-notifications flet-video==1.1.4 pillow pyrebase4 cryptography pycryptodome
-          flet build web --yes --base-url /fluffy-disco/ --route-url-strategy hash
+          flet build web --yes --base-url /fluffy-disco/ --route-url-strategy hash --no-cdn
 
       - name: Add loading spinner
         run: python3 tools/add_spinner.py

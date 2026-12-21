@@ -50,6 +50,7 @@ from aiva_core import (
     make_image_data_url,
     make_reply_payload,
     make_video_payload,
+    message_timestamp_ms,
     message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
@@ -63,6 +64,7 @@ from aiva_core import (
     normalize_sticker_id,
     normalize_video_payload,
     notification_text,
+    parse_admin_key_salt,
     parse_content_range,
     parse_messages,
     parse_session_payload,
@@ -126,7 +128,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.5.6"
+APP_VERSION = "beta-0.6.0"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -587,7 +589,7 @@ def main(page: ft.Page):
                 if _admin and _admin != _req_uid:
                     try:
                         _dm = f"{DB_URL}/dms/{dm_chat_key(_req_uid, _admin)}/messages.json"
-                        await asyncio.to_thread(post_req, _dm, {"user": _req_name, "uid": _req_uid, "text": f"Заявка на подтверждение почты (uid: {_req_uid})", "timestamp": utc_now_iso()})
+                        await asyncio.to_thread(post_req, _dm, {"user": _req_name, "uid": _req_uid, "text": f"Заявка на подтверждение почты (uid: {_req_uid})", "timestamp": utc_now_ms()})
                     except Exception:
                         log.exception("Не удалось отправить уведомление админу о заявке")
                 notice_text.value = "Заявка отправлена администратору. После одобрения нажмите «Я подтвердил» или перезапустите приложение (одобрение открывает вход, галочка верификации при этом не выдаётся)."
@@ -1744,7 +1746,17 @@ def main(page: ft.Page):
             raise Exception("Введите админ-ключ")
         if not admin_uid or current_uid != admin_uid:
             raise Exception("Только администратор может открыть админ-режим")
-        payload = admin_session_payload(key)
+        try:
+            salt_res = await asyncio.to_thread(get_req, f"{DB_URL}/settings/admin_key_salt.json")
+            if salt_res.status_code != 200:
+                raise Exception("Не удалось получить параметры админ-ключа")
+            salt_metadata = salt_res.json()
+            parse_admin_key_salt(salt_metadata)
+        except Exception as ex:
+            raise Exception(
+                "Админ-ключ не настроен: задайте /settings/admin_key_salt и /settings/admin_key_hash (см. ADMIN_SETUP.md)."
+            ) from ex
+        payload = admin_session_payload(key, salt_metadata)
         res = await asyncio.to_thread(put_req, f"{DB_URL}/admin_sessions/{current_uid}.json", payload)
         if res.status_code != 200:
             detail = ""
@@ -3044,7 +3056,7 @@ def main(page: ft.Page):
                         "user": current_name,
                         "uid": current_uid,
                         "text": text_to_send,
-                        "timestamp": utc_now_iso(),
+                        "timestamp": utc_now_ms(),
                     }
                     if image_to_send:
                         data["image"] = image_to_send
@@ -3533,7 +3545,13 @@ def main(page: ft.Page):
                 recent = []
                 if isinstance(all_msgs, dict):
                     recent = [(str(mid), msg) for mid, msg in all_msgs.items() if isinstance(msg, dict) and "text" in msg]
-                    recent.sort(key=lambda item: str(item[1].get("timestamp") or ""), reverse=True)
+                    recent.sort(
+                        key=lambda item: (
+                            message_timestamp_ms(item[1].get("timestamp")) or 0,
+                            item[0],
+                        ),
+                        reverse=True,
+                    )
                     recent = recent[:20]
                 if not recent:
                     rows.append(body_text("Сообщений нет.", p, size=13, color_key="soft"))

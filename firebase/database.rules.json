@@ -2,11 +2,11 @@
   "rules": {
     ".read": false,
     ".write": false,
-
     "users": {
-      ".read": "auth != null",
+      ".read": false,
       "$uid": {
-        ".write": "auth != null && (auth.uid === $uid || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+        ".read": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('settings/verified').hasChild(auth.uid) && root.child('settings/verified').child(auth.uid).val() === true || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()))",
+        ".write": "auth != null && (auth.uid === $uid || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('settings').child('admin_key_salt').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
         ".validate": "newData.hasChildren(['display_name'])",
         "display_name": {
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
@@ -16,7 +16,6 @@
         }
       }
     },
-
     "settings": {
       "maintenance": {
         ".read": true,
@@ -39,7 +38,7 @@
       "verified": {
         ".read": "auth != null",
         ".write": "auth != null && auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val() && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
-        ".validate": "!newData.exists() || newData.isString()"
+        ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 4096)"
       },
       "admin_uid": {
         ".read": "auth != null",
@@ -47,30 +46,33 @@
       },
       "admin_key_hash": {
         ".read": false,
-        ".write": false
+        ".write": false,
+        ".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/)"
+      },
+      "admin_key_salt": {
+        ".read": "auth != null",
+        ".write": false,
+        ".validate": "newData.isString() && newData.val().matches(/^pbkdf2_sha256\\$[0-9]{6}\\$[A-Za-z0-9_-]{22}$/)"
       }
     },
-
     "presence": {
-      ".read": "auth != null && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+      ".read": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
       "$uid": {
-        ".write": "auth != null && auth.uid === $uid && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+        ".write": "auth != null && auth.uid === $uid && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
         ".validate": "newData.hasChildren(['online', 'last_seen']) && newData.child('online').isBoolean() && newData.child('last_seen').isNumber()"
       }
     },
-
     "admin_sessions": {
       ".read": false,
       "$uid": {
-        ".write": "auth != null && auth.uid === $uid && $uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && ((!newData.exists() && data.exists()) || (newData.exists() && newData.hasChildren(['key_hash', 'expires_at']) && newData.child('key_hash').isString() && newData.child('key_hash').val() === root.child('settings').child('admin_key_hash').val() && newData.child('expires_at').isNumber() && newData.child('expires_at').val() > now && newData.child('expires_at').val() <= now + 660000)) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
+        ".write": "auth != null && auth.uid === $uid && $uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('settings').child('admin_key_salt').isString() && ((!newData.exists() && data.exists()) || (newData.exists() && newData.hasChildren(['key_hash', 'expires_at']) && newData.child('key_hash').isString() && newData.child('key_hash').val() === root.child('settings').child('admin_key_hash').val() && newData.child('expires_at').isNumber() && newData.child('expires_at').val() > now && newData.child('expires_at').val() <= now + 660000)) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
       }
     },
-
     "verify_requests": {
       ".read": "auth != null && auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val()",
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val()))",
-        ".write": "auth != null && ((auth.uid === $uid && newData.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending' && (!data.exists() || data.child('status').val() === 'pending')) || (!newData.exists() && data.child('uid').val() === auth.uid) || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+        ".write": "auth != null && ((auth.uid === $uid && newData.exists() && !data.exists() && newData.child('uid').val() === auth.uid && newData.child('status').val() === 'pending') || (!newData.exists() && data.exists() && data.child('uid').val() === auth.uid && data.child('status').val() === 'pending') || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
         ".validate": "newData.hasChildren(['uid', 'email', 'requested_at', 'status'])",
         "uid": {
           ".validate": "newData.isString() && newData.val() === $uid"
@@ -92,12 +94,12 @@
         }
       }
     },
-
     "messages": {
-      ".read": "auth != null && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+      ".read": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
       ".write": "auth != null && auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val() && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
       "$msgId": {
-        ".write": "auth != null && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid) || (!newData.exists() && data.exists() && data.child('uid').val() === auth.uid)) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+        ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && !newData.child('reactions').exists() && !newData.child('deleted_for').exists() && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= now - 900000 && newData.child('timestamp').val() <= now + 120000) || (!newData.exists() && data.exists() && data.child('uid').val() === auth.uid)) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+        ".validate": "!newData.exists() || ($msgId.matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.hasChildren(['uid', 'user', 'text', 'timestamp']) && (!newData.child('image').exists() || (!newData.child('sticker').exists() && !newData.child('file').exists() && !newData.child('video').exists())) && (!newData.child('sticker').exists() || (!newData.child('file').exists() && !newData.child('video').exists())) && (!newData.child('file').exists() || !newData.child('video').exists()))",
         "uid": {
           ".validate": "newData.isString() && newData.val() === auth.uid"
         },
@@ -108,7 +110,7 @@
           ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 4000"
         },
         "timestamp": {
-          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 253402300799999 || (newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/))"
         },
         "image": {
           ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300000 && newData.val().matches(/^data:image\\/(jpeg|jpg|png|webp|gif|bmp);base64,[A-Za-z0-9+\\/=]+$/))"
@@ -124,7 +126,8 @@
         },
         "deleted_for": {
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && root.child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
+            ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && auth.uid === $uid && root.child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+            ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.val() === true"
           }
         },
         "reply_to": {
@@ -135,8 +138,10 @@
         },
         "reactions": {
           "$reaction": {
+            ".validate": "$reaction.matches(/^(like|heart|laugh|wow|sad)$/)",
             "$uid": {
-              ".write": "auth != null && auth.uid === $uid && $reaction.matches(/^(like|heart|laugh|wow|sad)$/) && root.child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
+              ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.val() === true",
+              ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && auth.uid === $uid && $reaction.matches(/^(like|heart|laugh|wow|sad)$/) && root.child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
             }
           }
         },
@@ -145,15 +150,15 @@
         }
       }
     },
-
     "dms": {
       "$chatKey": {
-        ".read": "auth != null && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid) || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val()))",
+        ".read": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid) || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val()))",
         ".write": "auth != null && auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val() && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
         "messages": {
-          ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && !newData.exists() && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+          ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && !newData.exists() && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
           "$msgId": {
-            ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid) || (!newData.exists() && data.exists())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+            ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && ((!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && !newData.child('reactions').exists() && !newData.child('deleted_for').exists() && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= now - 900000 && newData.child('timestamp').val() <= now + 120000) || (!newData.exists() && data.exists())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+            ".validate": "!newData.exists() || ($msgId.matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.hasChildren(['uid', 'user', 'text', 'timestamp']) && (!newData.child('image').exists() || (!newData.child('sticker').exists() && !newData.child('file').exists() && !newData.child('video').exists())) && (!newData.child('sticker').exists() || (!newData.child('file').exists() && !newData.child('video').exists())) && (!newData.child('file').exists() || !newData.child('video').exists()))",
             "uid": {
               ".validate": "newData.isString() && newData.val() === auth.uid"
             },
@@ -164,7 +169,7 @@
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 4000"
             },
             "timestamp": {
-              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 253402300799999 || (newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/))"
             },
             "image": {
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 300000 && newData.val().matches(/^data:image\\/(jpeg|jpg|png|webp|gif|bmp);base64,[A-Za-z0-9+\\/=]+$/))"
@@ -180,7 +185,8 @@
             },
             "deleted_for": {
               "$uid": {
-                ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && auth.uid === $uid && root.child('dms').child($chatKey).child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
+                ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && auth.uid === $uid && root.child('dms').child($chatKey).child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
+                ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.val() === true"
               }
             },
             "reply_to": {
@@ -191,8 +197,10 @@
             },
             "reactions": {
               "$reaction": {
+                ".validate": "$reaction.matches(/^(like|heart|laugh|wow|sad)$/)",
                 "$uid": {
-                  ".write": "auth != null && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && auth.uid === $uid && $reaction.matches(/^(like|heart|laugh|wow|sad)$/) && root.child('dms').child($chatKey).child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
+                  ".validate": "$uid.matches(/^[A-Za-z0-9_-]{1,128}$/) && newData.val() === true",
+                  ".write": "auth != null && (auth.token.email_verified === true || (root.child('settings/verified').isString() && root.child('settings/verified').val().matches('(^|.*,)' + auth.uid + '(,.*|$)')) || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()) && ($chatKey.beginsWith(auth.uid + '_') || $chatKey.endsWith('_' + auth.uid)) && auth.uid === $uid && $reaction.matches(/^(like|heart|laugh|wow|sad)$/) && root.child('dms').child($chatKey).child('messages').child($msgId).exists() && (!newData.exists() || newData.val() === true) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())"
                 }
               }
             },
