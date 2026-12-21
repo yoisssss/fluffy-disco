@@ -1245,3 +1245,16 @@ altstore сертификат хз какой, и да публикацию ipa 
 - в `src/main.py` в диалог «Загрузка обновления» добавлена строка `dl_eta`; общий обработчик `_render_download_progress` обновляет прогресс, процент и примерное оставшееся время и для параллельной Android-загрузки, и для последовательной Windows-загрузки (при отсутствии `Content-Length` показывается «неизвестно», до накопления статистики — «оцениваем…»);
 - версия поднята до `beta-0.5.6` в `pyproject.toml`, `APP_VERSION` в `src/main.py`/`src/main_web.py`, `IOS_SETUP.md`, `WINDOWS_SETUP.md`, комментарии `build-ios.yml` и тестах; в `WINDOWS_SETUP.md` добавлено описание отображения примерного времени;
 - добавлены тесты на оценку/форматирование ETA и наличие ETA в диалоге загрузки; локально `ruff`, `pytest` — 166 passed, `compileall`, `node --check site/app.js`, JSON/YAML-валидация, `git diff --check`.
+
+### opencode (deepseek)
+Завершена сборка и публикация `beta-0.5.6`:
+- GitHub Actions на `862bd50`: `Build Android APK` (`50820734985`) — success, `Build Windows EXE` (`50820735568`) — success, `Build iOS IPA` (`50820734947`) — success (Telegram-уведомление о готовой iOS-сборке отправлено), `Deploy Web to GitHub Pages` (`50820734966`) — success;
+- релиз `v161` содержит: `messenger.apk` 94 940 604 байт SHA-256 `950383efc2f34bfe00a0efc9225d9663e330ff72592806332eb7df25397eef8e`, `aiva-windows.exe` 77 841 901 байт SHA-256 `1d618b84ab4928183dc8cff1f62d382ae2cea06c8a6a258c98c91c98accf3b13`, `aiva-ios.ipa` 51 066 760 байт SHA-256 `814c66d4b1ac04fb1470fc19aa8bba570f20083d61984188c7e6161e5e73a5a8` (и `.sha256`-файлы);
+- production Firebase обновлён через авторизованную консоль и проверен публичным GET: `/settings/version` = `beta-0.5.6`, `/settings/maintenance` = `0`, `/settings/update_sha256` = `{"android":"950383efc2f34bfe00a0efc9225d9663e330ff72592806332eb7df25397eef8e","ios":"814c66d4b1ac04fb1470fc19aa8bba570f20083d61984188c7e6161e5e73a5a8","windows":"1d618b84ab4928183dc8cff1f62d382ae2cea06c8a6a258c98c91c98accf3b13"}`;
+- `Deploy Web` перезапущен после публикации релиза (attempt 2): `site/releases.json` и `https://yoisssss.github.io/fluffy-disco/site/` показывают `beta-0.5.6`, `v161` и все три актуальных SHA-256, старых `beta-0.5.5`/`v160` нет.
+
+### Пользователь
+Обсуждена идея фильтрации 18+ контента только в общем чате (замена нецензурных слов и выражений на «цензура»), причём не на клиенте.
+
+### opencode (deepseek)
+Рассмотрены варианты серверной фильтрации: правила RTDB могут только отклонять запись и не умеют заменять текст; для реальной замены на «цензура» предложена Cloud Function (HTTPS-callable для отправки в `/messages` с очисткой текста и запретом прямой записи в общий чат через правила, при этом `/dms` не затрагивается), требующая тарифа Blaze. По просьбе пользователя реализация отложена, код не изменялся.
