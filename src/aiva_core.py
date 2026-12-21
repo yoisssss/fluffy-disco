@@ -11,6 +11,7 @@ import datetime
 import hashlib
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -578,6 +579,59 @@ def format_file_size(size: Any) -> str:
         return f"{max(1, round(value / 1024))} КБ"
     formatted = f"{value / (1024 * 1024):.1f}".rstrip("0").rstrip(".")
     return f"{formatted} МБ"
+
+
+def estimate_download_eta(written: Any, total: Any, elapsed_seconds: Any) -> int | None:
+    """Оценка оставшегося времени загрузки в секундах по средней скорости."""
+    try:
+        written_f = float(written)
+        total_f = float(total)
+        elapsed_f = float(elapsed_seconds)
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(written_f) and math.isfinite(total_f) and math.isfinite(elapsed_f)):
+        return None
+    if written_f < 0 or total_f <= 0 or elapsed_f <= 0:
+        return None
+    if written_f >= total_f:
+        return 0
+    if written_f <= 0:
+        return None
+    speed = written_f / elapsed_f
+    if speed <= 0:
+        return None
+    remaining = (total_f - written_f) / speed
+    if not math.isfinite(remaining) or remaining < 0:
+        return None
+    return int(round(remaining))
+
+
+def format_duration_short(seconds: Any) -> str:
+    """Короткая запись длительности: «45 с», «1 мин 5 с», «1 ч 3 мин»."""
+    try:
+        value = float(seconds)
+    except (TypeError, ValueError):
+        return ""
+    if not math.isfinite(value) or value < 0:
+        return ""
+    total = int(round(value))
+    if total < 60:
+        return f"{total} с"
+    minutes, sec = divmod(total, 60)
+    if minutes < 60:
+        return f"{minutes} мин" if sec == 0 else f"{minutes} мин {sec} с"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours} ч" if minutes == 0 else f"{hours} ч {minutes} мин"
+
+
+def format_download_eta(written: Any, total: Any, elapsed_seconds: Any) -> str:
+    """Текст примерного оставшегося времени для диалога загрузки обновления."""
+    eta = estimate_download_eta(written, total, elapsed_seconds)
+    if eta is None:
+        return ""
+    if eta <= 0:
+        return "Осталось меньше секунды"
+    return f"Осталось примерно: {format_duration_short(eta)}"
 
 
 def _normalize_video_mime(raw: Any) -> str:

@@ -34,6 +34,7 @@ from aiva_core import (
     download_parallel_ranges,
     file_download_data,
     firebase_auth_error_message,
+    format_download_eta,
     format_file_size,
     format_message_time,
     guess_file_mime,
@@ -125,7 +126,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.5.5"
+APP_VERSION = "beta-0.5.6"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -947,6 +948,24 @@ def main(page: ft.Page):
         dl_cancel_event = threading.Event()
         dl_pb = ft.ProgressBar(width=240, color=p["ink"], bgcolor=p["line"])
         dl_pct = body_text("Подготовка…", p, size=13)
+        dl_eta = body_text("Осталось примерно: оцениваем…", p, size=12)
+
+        def _render_download_progress(written, total, started_at):
+            elapsed = time.monotonic() - started_at
+            if total:
+                dl_pb.value = min(1.0, written / total)
+                dl_pct.value = f"{int(written * 100 / total)}%"
+                if elapsed >= 0.5:
+                    eta_text = format_download_eta(written, total, elapsed)
+                    if eta_text:
+                        dl_eta.value = eta_text
+                elif written <= 0:
+                    dl_eta.value = "Осталось примерно: оцениваем…"
+            else:
+                dl_pct.value = f"{written // 1024} КБ"
+                dl_eta.value = "Осталось примерно: неизвестно"
+            page.update()
+
         def _cancel_dl(e):
             dl_cancel_event.set()
             dl_dialog.open = False
@@ -958,6 +977,7 @@ def main(page: ft.Page):
                 ft.Container(height=4),
                 dl_pb,
                 dl_pct,
+                dl_eta,
             ], tight=True, spacing=8),
             p,
             actions=[ghost_button("Отмена", p, on_click=_cancel_dl)],
@@ -1059,15 +1079,17 @@ def main(page: ft.Page):
                     on_progress=_on_progress,
                     max_bytes=UPDATE_MAX_BYTES,
                 ))
+                started_at = time.monotonic()
                 last_written = -1
+                last_render = 0.0
                 while not task.done():
                     if not dl_cancel_event.is_set():
                         written = progress_state["written"]
-                        if written != last_written:
+                        now = time.monotonic()
+                        if written != last_written or now - last_render >= 0.5:
                             last_written = written
-                            dl_pb.value = min(1.0, written / total)
-                            dl_pct.value = f"{int(written * 100 / total)}%"
-                            page.update()
+                            last_render = now
+                            _render_download_progress(written, total, started_at)
                     await asyncio.sleep(0.15)
                 try:
                     await task
@@ -1115,6 +1137,7 @@ def main(page: ft.Page):
                         return False
                     _it = resp.iter_content(262144)
                     written = 0
+                    started_at = time.monotonic()
                     with open(_dl_path, "wb") as f:
                         while not dl_cancel_event.is_set():
                             try:
@@ -1130,12 +1153,7 @@ def main(page: ft.Page):
                             if written > UPDATE_MAX_BYTES:
                                 _show_update_error("Файл обновления слишком большой. Загрузка отменена.")
                                 return False
-                            if total:
-                                dl_pb.value = min(1.0, written / total)
-                                dl_pct.value = f"{int(written * 100 / total)}%"
-                            else:
-                                dl_pct.value = f"{written // 1024} КБ"
-                            page.update()
+                            _render_download_progress(written, total, started_at)
                     if dl_cancel_event.is_set():
                         return False
                     if written <= 0:
