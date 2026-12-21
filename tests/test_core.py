@@ -12,6 +12,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aiva_core import (  # noqa: E402
+    ADMIN_KEY_PBKDF2_ITERATIONS,
+    ADMIN_KEY_SALT_BYTES,
     ADMIN_SESSION_TTL_MS,
     FILE_MAX_BYTES,
     FILE_MAX_DATA_URL_CHARS,
@@ -31,6 +33,7 @@ from aiva_core import (  # noqa: E402
     decode_file_data_url,
     decode_image_data_url,
     decode_video_data_url,
+    derive_admin_key_hash,
     dm_chat_key,
     download_parallel_ranges,
     estimate_download_eta,
@@ -53,6 +56,7 @@ from aiva_core import (  # noqa: E402
     is_valid_uid,
     is_verify_request_approved,
     is_version_stale,
+    make_admin_key_salt,
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
@@ -60,6 +64,7 @@ from aiva_core import (  # noqa: E402
     message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
+    message_timestamp_ms,
     messages_path,
     normalize_deleted_for,
     normalize_email,
@@ -73,6 +78,7 @@ from aiva_core import (  # noqa: E402
     new_incoming_messages,
     notification_text,
     other_uid,
+    parse_admin_key_salt,
     parse_content_range,
     parse_messages,
     parse_session_payload,
@@ -243,17 +249,28 @@ def test_messages_path():
     assert messages_path(DB, "me", "other") == f"{DB}/dms/me_other/messages"
 
 
-def test_parse_messages_adds_ids_and_sorts():
+def test_parse_messages_adds_ids_and_sorts_numeric_and_legacy_timestamps():
     data = {
-        "b": {"text": "second", "timestamp": "2026-01-01T00:00:02+00:00", "user": "B"},
-        "a": {"text": "first", "timestamp": "2026-01-01T00:00:01+00:00", "user": "A"},
-        "bad": {"timestamp": "2026-01-01T00:00:03+00:00"},
+        "b": {"text": "second", "timestamp": 1767225602000, "user": "B"},
+        "a": {"text": "first", "timestamp": 1767225601000, "user": "A"},
+        "legacy": {"text": "legacy", "timestamp": "2026-01-01T00:00:00+00:00", "user": "L"},
+        "bad": {"timestamp": "not-a-time"},
         "noise": "str",
     }
     messages = parse_messages(data)
-    assert [m["_id"] for m in messages] == ["a", "b"]
-    assert messages[0]["text"] == "first"
-    assert messages[1]["user"] == "B"
+    assert [m["_id"] for m in messages] == ["legacy", "a", "b"]
+    assert messages[0]["text"] == "legacy"
+    assert messages[1]["text"] == "first"
+    assert messages[2]["user"] == "B"
+
+
+def test_message_timestamp_ms_accepts_epoch_and_legacy_iso():
+    assert message_timestamp_ms(1767225600123) == 1767225600123
+    assert message_timestamp_ms(1767225600000.0) == 1767225600000
+    assert message_timestamp_ms("2026-01-01T00:00:00+00:00") == 1767225600000
+    assert message_timestamp_ms("2026-01-01T00:00:00Z") == 1767225600000
+    for raw in (None, True, False, "", "not-a-time", -1, 0, 1.5, float("nan"), float("inf"), 253402300800000):
+        assert message_timestamp_ms(raw) is None
 
 
 @pytest.mark.parametrize("raw", [None, [], "text", {"text": "single message"}])
@@ -342,6 +359,9 @@ def test_utc_now_iso_has_utc_offset():
         ("2026-01-01T00:00:00", 3, "03:00"),
         ("2026-01-01T03:00:00+03:00", 0, "00:00"),
         ("2026-01-01T03:00:00+03:00", 3, "03:00"),
+        (1767225600000, 3, "03:00"),
+        (1767225600000, -5, "19:00"),
+        (1767225600000, 0, "00:00"),
     ],
 )
 def test_format_message_time_converts_to_local_timezone(raw, offset_hours, expected):
@@ -373,11 +393,38 @@ def test_sha256_hex_known_vector():
     assert sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 
 
-def test_admin_session_payload_uses_hash_and_ttl():
-    payload = admin_session_payload("secret", now_ms=1_000_000)
-    assert payload["key_hash"] == sha256_hex("secret")
+def test_admin_key_salt_and_pbkdf2_hash():
+    salt = make_admin_key_salt(100_000)
+    iterations, raw_salt = parse_admin_key_salt(salt)
+    assert iterations == 100_000
+    assert len(raw_salt) == ADMIN_KEY_SALT_BYTES
+    assert salt.startswith("pbkdf2_sha256$100000$")
+    assert ADMIN_KEY_PBKDF2_ITERATIONS == 600_000
+
+    payload = admin_session_payload("secret", salt, now_ms=1_000_000)
+    expected = derive_admin_key_hash("secret", salt)
+    assert payload["key_hash"] == expected
+    assert payload["key_hash"] != sha256_hex("secret")
+    assert len(payload["key_hash"]) == 64
     assert payload["expires_at"] == 1_000_000 + ADMIN_SESSION_TTL_MS
-    assert ADMIN_SESSION_TTL_MS == 10 * 60 * 1000
+    assert derive_admin_key_hash("other", salt) != expected
+    assert make_admin_key_salt(100_000) != salt
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "",
+        "pbkdf2_sha256$600000$short",
+        "sha256$600000$" + "A" * 22,
+        "pbkdf2_sha256$999$" + "A" * 22,
+        "pbkdf2_sha256$600000$" + "A" * 21 + "!",
+    ],
+)
+def test_parse_admin_key_salt_rejects_invalid_values(raw):
+    with pytest.raises(ValueError):
+        parse_admin_key_salt(raw)
 
 
 def test_utc_now_ms_is_reasonable():
@@ -812,19 +859,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_5_6():
+def test_current_release_version_is_beta_0_6_0():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.5.6"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.6"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.6"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.0"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.5.6 -> 0.5.6" in ios_workflow
+    assert "beta-0.6.0 -> 0.6.0" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.5.6" in ios_docs
-    assert "`beta-0.5.6` → `0.5.6`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.0" in ios_docs
+    assert "`beta-0.6.0` → `0.6.0`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -929,7 +976,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.5.6",
+        "beta-0.6.0",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -990,8 +1037,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.6"
-    assert cmd[cmd.index("--file-version") + 1] == "0.5.6.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.0"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.0.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1454,8 +1501,10 @@ def test_database_rules_harden_users_verify_requests_and_updates():
     path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
     users = rules["users"]
-    assert users[".read"] == "auth != null"
+    assert users[".read"] is False
     user = users["$uid"]
+    assert "auth.uid === $uid" in user[".read"]
+    assert "verify_requests" in user[".read"]
     assert "display_name" in user[".validate"]
     assert "hasChildren(['display_name'])" in user[".validate"]
     display_rule = user["display_name"][".validate"]
@@ -1485,6 +1534,12 @@ def test_database_rules_harden_users_verify_requests_and_updates():
     assert settings["update_sha256"]["$platform"][".validate"]
     assert "admin_sessions" in settings["verified"][".write"]
     assert settings["admin_key_hash"][".write"] is False
+    assert "isString()" in settings["admin_key_hash"][".validate"]
+    assert "64" in settings["admin_key_hash"][".validate"]
+    assert settings["admin_key_salt"][".read"] == "auth != null"
+    assert settings["admin_key_salt"][".write"] is False
+    assert "pbkdf2_sha256" in settings["admin_key_salt"][".validate"]
+    assert "admin_key_salt" in rules["admin_sessions"]["$uid"][".write"]
 
 
 def test_database_rules_messages_validate_fields_and_maintenance_guard():
@@ -1502,7 +1557,9 @@ def test_database_rules_messages_validate_fields_and_maintenance_guard():
         assert "newData.isString() && newData.val() === auth.uid" in node["uid"][".validate"]
         assert "length <= 60" in node["user"][".validate"]
         assert "length <= 4000" in node["text"][".validate"]
-        assert "length <= 40" in node["timestamp"][".validate"]
+        assert "newData.isNumber()" in node["timestamp"][".validate"]
+        assert "now - 900000" in node[".write"]
+        assert "now + 120000" in node[".write"]
         assert "length <= 200" in node["reply_to"][".validate"]
         assert node["reply_to"]["$other"][".validate"] is False
         assert node["$other"][".validate"] is False
@@ -1510,6 +1567,70 @@ def test_database_rules_messages_validate_fields_and_maintenance_guard():
     dm_msg = rules["dms"]["$chatKey"]["messages"]["$msgId"]
     assert "beginsWith(auth.uid + '_')" in dm_msg[".write"]
     assert "endsWith('_' + auth.uid)" in dm_msg[".write"]
+
+
+def test_database_rules_gate_chat_and_protect_reactions_and_deletions():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    gate_snippets = (
+        "auth.token.email_verified === true",
+        "root.child('verify_requests').child(auth.uid).child('status').val() === 'approved'",
+        "auth.uid === root.child('settings').child('admin_uid').val()",
+    )
+    gated = (
+        rules["messages"][".read"],
+        rules["messages"]["$msgId"][".write"],
+        rules["dms"]["$chatKey"][".read"],
+        rules["dms"]["$chatKey"]["messages"]["$msgId"][".write"],
+        rules["presence"][".read"],
+        rules["presence"]["$uid"][".write"],
+    )
+    for rule in gated:
+        for snippet in gate_snippets:
+            assert snippet in rule
+
+    for node in (rules["messages"]["$msgId"], rules["dms"]["$chatKey"]["messages"]["$msgId"]):
+        assert "!newData.child('reactions').exists()" in node[".write"]
+        assert "!newData.child('deleted_for').exists()" in node[".write"]
+        reaction = node["reactions"]["$reaction"]
+        assert "like|heart|laugh|wow|sad" in reaction[".validate"]
+        assert "newData.val() === true" in reaction["$uid"][".validate"]
+        assert "auth.uid === $uid" in reaction["$uid"][".write"]
+        deleted = node["deleted_for"]["$uid"]
+        assert "auth.uid === $uid" in deleted[".write"]
+        assert "newData.val() === true" in deleted[".validate"]
+
+
+def test_web_client_keeps_session_in_memory_and_admin_session_uses_salt():
+    root = Path(__file__).resolve().parents[1]
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    for forbidden in (
+        "\nimport js\n",
+        "session_store",
+        "SESSION_KEY =",
+        "storage.setItem",
+        "storage.getItem",
+        "aivaIdbSet",
+        "aivaIdbGet",
+        "aivaIdbDel",
+        "SharedPreferences(",
+    ):
+        assert forbidden not in web, forbidden
+    for snippet in (
+        "web_session = None",
+        "web_session = dict(payload_fields)",
+        "return dict(web_session) if web_session else None",
+        "web_session = None",
+    ):
+        assert snippet in web
+    for source in (native, web):
+        assert "settings/admin_key_salt.json" in source
+        assert "parse_admin_key_salt(salt_metadata)" in source
+        assert "admin_session_payload(key, salt_metadata)" in source
+        assert '"timestamp": utc_now_ms()' in source
+        assert '"timestamp": utc_now_iso()' not in source
+        assert '"requested_at": utc_now_iso()' in source
 
 
 def test_main_clients_apply_security_fixes_source_regression():

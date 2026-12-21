@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 import os
 import re
@@ -30,17 +32,40 @@ HEAD_TAGS = [
 APPLE_TOUCH_LINK = f'<link rel="apple-touch-icon" href="{APPLE_TOUCH_ICON_HREF}">'
 APPLE_TOUCH_LINK_RE = re.compile(r'<link\b[^>]*\brel=["\']apple-touch-icon["\'][^>]*>', re.IGNORECASE)
 
-REGISTER_TAG = """  <script id="aiva-pwa-register">
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', function () {
-        navigator.serviceWorker.register(new URL('sw.js', document.baseURI), {
-          scope: new URL('./', document.baseURI).href,
-        }).catch(function (error) {
-          console.warn('PWA service worker registration failed:', error);
-        });
-      });
+PWA_SCRIPT = "aiva-pwa.js"
+REGISTER_TAG = f'<script id="aiva-pwa-register" src="{PWA_SCRIPT}" defer></script>'
+REGISTER_TAG_RE = re.compile(
+    r'<script\b[^>]*\bid=["\']aiva-pwa-register["\'][^>]*>.*?</script\s*>',
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Внешний same-origin скрипт: CSP не требует inline-исключений. Заодно
+# удаляет refresh token, который старые веб-сборки хранили в браузере.
+PWA_SCRIPT_SOURCE = """'use strict';
+
+// Одноразовая очистка устаревшего хранилища сессии (новый клиент держит
+// refresh token только в памяти страницы и не восстанавливает его отсюда).
+(function () {
+  try {
+    window.localStorage.removeItem('flet_messenger_session');
+  } catch (error) {}
+  try {
+    if ('indexedDB' in window) {
+      window.indexedDB.deleteDatabase('aivaSession');
     }
-  </script>"""
+  } catch (error) {}
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register(new URL('sw.js', document.baseURI), {
+      scope: new URL('./', document.baseURI).href,
+    }).catch(function (error) {
+      console.warn('PWA service worker registration failed:', error);
+    });
+  });
+}
+"""
 
 SW_SOURCE = """'use strict';
 
@@ -62,6 +87,64 @@ self.addEventListener('fetch', (event) => {
 });
 """
 
+CONNECT_SRC = (
+    "'self'",
+    "https://identitytoolkit.googleapis.com",
+    "https://securetoken.googleapis.com",
+    "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app",
+    "https://dns.google",
+    "https://dns.alidns.com",
+)
+INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)
+CSP_META_RE = re.compile(
+    r'\s*<meta\b[^>]*\bhttp-equiv=["\']Content-Security-Policy["\'][^>]*>',
+    re.IGNORECASE,
+)
+
+
+def inline_script_hashes(html):
+    """SHA-256 хеши всех inline-скриптов итогового index.html (для CSP)."""
+    hashes = set()
+    for attrs, body in INLINE_SCRIPT_RE.findall(html):
+        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
+            continue
+        digest = hashlib.sha256(body.encode("utf-8")).digest()
+        hashes.add("'sha256-" + base64.b64encode(digest).decode("ascii") + "'")
+    return sorted(hashes)
+
+
+def build_csp(html):
+    """Строгая CSP для веб-версии Flet/Pyodide."""
+    script_src = " ".join(["'self'", "'wasm-unsafe-eval'", *inline_script_hashes(html)])
+    directives = [
+        "default-src 'self'",
+        f"script-src {script_src}",
+        # Flutter Web создаёт <style> и меняет стили из JS во время работы.
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "media-src 'self' data: blob:",
+        "font-src 'self' data:",
+        f"connect-src {' '.join(CONNECT_SRC)}",
+        "worker-src 'self' blob:",
+        "child-src 'self' blob:",
+        "frame-src 'none'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "manifest-src 'self'",
+    ]
+    return "; ".join(directives)
+
+
+def ensure_csp_meta(html):
+    """Пересчитывает CSP и вставляет meta как можно раньше в <head>."""
+    html = CSP_META_RE.sub("", html)
+    match = re.search(r"<head\b[^>]*>", html, re.IGNORECASE)
+    if not match:
+        raise SystemExit("Cannot inject CSP: no <head> in index.html")
+    tag = f'<meta http-equiv="Content-Security-Policy" content="{build_csp(html)}">'
+    return html[:match.end()] + f"\n  {tag}" + html[match.end():]
+
 
 def insert_before_head_end(html, tag):
     if "</head>" not in html:
@@ -76,11 +159,14 @@ def ensure_apple_touch_icon_tag(html):
 
 
 def ensure_service_worker_registration(html):
-    if 'id="aiva-pwa-register"' in html:
-        return html
+    if 'id="aiva-pwa-register"' in html or 'id=\'aiva-pwa-register\'' in html:
+        if f'id="aiva-pwa-register" src="{PWA_SCRIPT}"' in html:
+            return html
+        # Заменяем старый/встроенный тег регистрации на внешний скрипт.
+        return REGISTER_TAG_RE.sub(REGISTER_TAG, html, count=1)
     if "</body>" not in html:
         raise SystemExit("Cannot inject PWA service worker registration: no closing </body> in index.html")
-    return html.replace("</body>", f"{REGISTER_TAG}\n</body>", 1)
+    return html.replace("</body>", f"  {REGISTER_TAG}\n</body>", 1)
 
 
 def create_apple_touch_icon(web):
@@ -149,12 +235,14 @@ def process(root):
         html = insert_before_head_end(html, tag)
     html = ensure_apple_touch_icon_tag(html)
     html = ensure_service_worker_registration(html)
+    html = ensure_csp_meta(html)
     write_if_changed(index, html)
+    write_if_changed(web / PWA_SCRIPT, PWA_SCRIPT_SOURCE)
 
     icon_count = update_manifest(web)
     create_apple_touch_icon(web)
     write_if_changed(web / "sw.js", SW_SOURCE)
-    print(f"PWA metadata ready: manifest, {icon_count} icons, Apple meta tags, 180px touch icon, sw.js")
+    print(f"PWA metadata ready: manifest, {icon_count} icons, Apple meta tags, 180px touch icon, {PWA_SCRIPT}, sw.js, CSP")
 
 
 def main():

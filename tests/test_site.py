@@ -404,6 +404,7 @@ def test_pages_workflow_publishes_site_beside_the_web_app():
     assert copy_at < inject_at < sha_dir_at < upload_at
     assert "path: build/web" in workflow
     assert "flet build web --yes --base-url /fluffy-disco/" in workflow
+    assert "--no-cdn" in workflow
     assert "tools/prepare_site.py" in workflow
     assert "releases/latest/download/${name}.sha256" in workflow
     assert "build/web/site/releases.json" in workflow
@@ -426,7 +427,7 @@ def load_prepare_site():
 def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
     prepare_site = load_prepare_site()
     version = prepare_site.read_pyproject_version(ROOT / "pyproject.toml")
-    assert version == "beta-0.5.6"
+    assert version == "beta-0.6.0"
 
     site_dir = tmp_path / "site"
     site_dir.mkdir()
@@ -450,7 +451,7 @@ def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
     payload = prepare_site.prepare_site(site_dir, version, "v200", loaded)
     html = (site_dir / "index.html").read_text(encoding="utf-8")
     assert "{{" not in html
-    assert "beta-0.5.6" in html
+    assert "beta-0.6.0" in html
     assert "v200" in html
     assert "a" * 64 in html and "b" * 64 in html and "c" * 64 in html
     assert html.count("beta-0.4.2") == 0
@@ -458,7 +459,7 @@ def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
 
     generated = json.loads((site_dir / "releases.json").read_text(encoding="utf-8"))
     assert generated == payload
-    assert generated["version"] == "beta-0.5.6"
+    assert generated["version"] == "beta-0.6.0"
     assert generated["tag"] == "v200"
     assert generated["downloads"]["windows"]["sha256"] == "a" * 64
     assert generated["downloads"]["android"]["url"] == LATEST + "messenger.apk"
@@ -473,7 +474,7 @@ def test_prepare_site_handles_missing_release_hashes_and_rejects_bad_tag(tmp_pat
         (SITE / "index.html").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
-    payload = prepare_site.prepare_site(site_dir, "beta-0.5.6", "", {})
+    payload = prepare_site.prepare_site(site_dir, "beta-0.6.0", "", {})
     html = (site_dir / "index.html").read_text(encoding="utf-8")
     assert "{{" not in html
     assert "не опубликован" in html
@@ -481,4 +482,4 @@ def test_prepare_site_handles_missing_release_hashes_and_rejects_bad_tag(tmp_pat
     assert payload["tag"] is None
     assert payload["downloads"]["windows"]["sha256"] is None
     with pytest.raises(SystemExit):
-        prepare_site.prepare_site(site_dir, "beta-0.5.6", "<script>", {})
+        prepare_site.prepare_site(site_dir, "beta-0.6.0", "<script>", {})

@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
+import base64
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -9,6 +12,15 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 
 import add_pwa  # noqa: E402
+
+INLINE_SCRIPT = """
+    window.addEventListener('pageshow', () => {
+      console.log('pageshow');
+    });
+  """
+INLINE_STYLE = """
+      #loading { background: #000000; }
+  """
 
 
 def make_web_build(root):
@@ -36,7 +48,7 @@ def make_web_build(root):
     }
     (web / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (web / "index.html").write_text(
-        """<!DOCTYPE html>
+        f"""<!DOCTYPE html>
 <html>
 <head>
   <base href="/fluffy-disco/">
@@ -44,6 +56,8 @@ def make_web_build(root):
   <meta name="mobile-web-app-capable" content="yes">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon-192.png">
   <link rel="manifest" href="manifest.json">
+  <script>{INLINE_SCRIPT}</script>
+  <style>{INLINE_STYLE}</style>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>
@@ -55,7 +69,7 @@ def make_web_build(root):
     return web
 
 
-def test_process_adds_pwa_metadata_icon_and_safe_service_worker(tmp_path):
+def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     web = make_web_build(tmp_path)
 
     add_pwa.process(tmp_path)
@@ -68,7 +82,8 @@ def test_process_adds_pwa_metadata_icon_and_safe_service_worker(tmp_path):
     assert html.count('rel="apple-touch-icon"') == 1
     assert f'href="{add_pwa.APPLE_TOUCH_ICON_HREF}"' in html
     assert "apple-touch-icon-192.png" not in html
-    assert "new URL('sw.js', document.baseURI)" in html
+    assert f'src="{add_pwa.PWA_SCRIPT}"' in html
+    assert "new URL('sw.js', document.baseURI)" not in html
     assert "flutter_bootstrap.js" in html
 
     manifest = json.loads((web / "manifest.json").read_text(encoding="utf-8"))
@@ -88,6 +103,59 @@ def test_process_adds_pwa_metadata_icon_and_safe_service_worker(tmp_path):
     assert "Network-only" in sw
     assert "fetch(event.request)" in sw
     assert "caches" not in sw
+
+    pwa = (web / "aiva-pwa.js").read_text(encoding="utf-8")
+    assert "localStorage.removeItem('flet_messenger_session')" in pwa
+    assert "deleteDatabase('aivaSession')" in pwa
+    assert "new URL('sw.js', document.baseURI)" in pwa
+    assert "serviceWorker.register" in pwa
+
+    matches = re.findall(
+        r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">',
+        html,
+    )
+    assert len(matches) == 1
+    csp = matches[0]
+    assert "default-src 'self'" in csp
+    assert "script-src 'self' 'wasm-unsafe-eval'" in csp
+    assert "style-src 'self' 'unsafe-inline'" in csp
+    assert "img-src 'self' data: blob:" in csp
+    assert "media-src 'self' data: blob:" in csp
+    assert "font-src 'self' data:" in csp
+    assert "connect-src 'self' https://identitytoolkit.googleapis.com" in csp
+    assert "https://securetoken.googleapis.com" in csp
+    assert "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app" in csp
+    assert "worker-src 'self' blob:" in csp
+    assert "object-src 'none'" in csp
+    assert "frame-src 'none'" in csp
+    assert "base-uri 'self'" in csp
+    assert "form-action 'self'" in csp
+    assert "manifest-src 'self'" in csp
+    expected_hash = "'sha256-" + base64.b64encode(
+        hashlib.sha256(INLINE_SCRIPT.encode("utf-8")).digest()
+    ).decode("ascii") + "'"
+    assert expected_hash in csp
+    assert "unsafe-inline'" not in csp.split("style-src", 1)[0]
+    assert html.index("Content-Security-Policy") < html.index("<base")
+
+
+def test_process_replaces_legacy_inline_pwa_registration(tmp_path):
+    web = make_web_build(tmp_path)
+    index = web / "index.html"
+    index.write_text(
+        index.read_text(encoding="utf-8").replace(
+            "</body>",
+            '<script id="aiva-pwa-register">navigator.serviceWorker.register("sw.js");</script>\n</body>',
+        ),
+        encoding="utf-8",
+    )
+
+    add_pwa.process(tmp_path)
+
+    html = index.read_text(encoding="utf-8")
+    assert html.count('id="aiva-pwa-register"') == 1
+    assert f'src="{add_pwa.PWA_SCRIPT}"' in html
+    assert 'navigator.serviceWorker.register("sw.js")' not in html
 
 
 def test_process_rejects_missing_manifest_icon(tmp_path):

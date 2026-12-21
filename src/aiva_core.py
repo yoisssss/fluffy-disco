@@ -15,6 +15,7 @@ import math
 import mimetypes
 import os
 import re
+import secrets
 import shutil
 import threading
 import unicodedata
@@ -162,29 +163,76 @@ def is_verify_request_approved(raw: Any) -> bool:
     return str(raw.get("status") or "").strip().lower() == "approved"
 
 
+MESSAGE_TIMESTAMP_MAX_AGE_MS = 15 * 60 * 1000
+MESSAGE_TIMESTAMP_MAX_FUTURE_MS = 2 * 60 * 1000
+
+
 def utc_now_iso() -> str:
     """Текущее время в UTC в ISO-формате с таймзоной (``+00:00``)."""
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
+def message_timestamp_ms(value: Any) -> int | None:
+    """Время сообщения в миллисекундах UTC (число epoch ms или старый ISO)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            if not math.isfinite(value) or int(value) != value:
+                return None
+            ms = int(value)
+        except (OverflowError, TypeError, ValueError):
+            return None
+        if ms <= 0 or ms > 253402300799999:
+            return None
+        return ms
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return None
+        if raw.endswith(("Z", "z")):
+            raw = raw[:-1] + "+00:00"
+        try:
+            parsed = datetime.datetime.fromisoformat(raw)
+        except (TypeError, ValueError):
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        try:
+            return int(parsed.timestamp() * 1000)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
 def format_message_time(value: Any, tz: datetime.tzinfo | None = None) -> str:
     """Время сообщения в локальном часовом поясе устройства (``ЧЧ:ММ``).
 
-    В RTDB время хранится в UTC, поэтому каждый клиент переводит его в свой
-    часовой пояс. Строки без таймзоны считаются UTC; некорректные значения
-    возвращают пустую строку и не ломают отрисовку сообщения.
+    Новые сообщения хранят время как epoch-миллисекунды UTC, старые — как
+    ISO-строку; оба формата приводятся к локальному времени. Некорректные
+    значения возвращают пустую строку и не ломают отрисовку сообщения.
     """
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    if raw.endswith(("Z", "z")):
-        raw = raw[:-1] + "+00:00"
-    try:
-        parsed = datetime.datetime.fromisoformat(raw)
-    except (TypeError, ValueError):
-        return ""
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    parsed: datetime.datetime | None = None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ms = message_timestamp_ms(value)
+        if ms is None:
+            return ""
+        try:
+            parsed = datetime.datetime.fromtimestamp(ms / 1000.0, tz=datetime.timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return ""
+    else:
+        raw = str(value or "").strip()
+        if not raw:
+            return ""
+        if raw.endswith(("Z", "z")):
+            raw = raw[:-1] + "+00:00"
+        try:
+            parsed = datetime.datetime.fromisoformat(raw)
+        except (TypeError, ValueError):
+            return ""
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
     try:
         local = parsed.astimezone(tz) if tz is not None else parsed.astimezone()
     except (OverflowError, OSError, ValueError):
@@ -936,7 +984,12 @@ def parse_messages(data: Any) -> list[dict[str, Any]]:
             message = dict(raw)
             message["_id"] = str(message_id)
             messages.append(message)
-    messages.sort(key=lambda item: (str(item.get("timestamp") or ""), str(item.get("_id") or "")))
+    messages.sort(
+        key=lambda item: (
+            message_timestamp_ms(item.get("timestamp")) or 0,
+            str(item.get("_id") or ""),
+        )
+    )
     return messages
 
 
@@ -1139,20 +1192,76 @@ def is_presence_online(
 def sha256_hex(value: str) -> str:
     """SHA-256 от строки в UTF-8, в нижнем hex-виде.
 
-    В базе хранится только этот хеш админ-ключа, сам ключ никуда не уходит.
+    Используется для контрольных сумм обновлений; для админ-ключа применяется
+    солёная PBKDF2 (см. ``derive_admin_key_hash``).
     """
     return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
 
 
+ADMIN_KEY_KDF_SCHEME = "pbkdf2_sha256"
+ADMIN_KEY_PBKDF2_ITERATIONS = 600_000
+ADMIN_KEY_SALT_BYTES = 16
+ADMIN_KEY_SALT_RE = re.compile(r"^pbkdf2_sha256\$([0-9]{6})\$([A-Za-z0-9_-]{22})$")
+ADMIN_KEY_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def make_admin_key_salt(iterations: int = ADMIN_KEY_PBKDF2_ITERATIONS) -> str:
+    """Случайная соль и параметры KDF для ``/settings/admin_key_salt``.
+
+    Формат: ``pbkdf2_sha256$<итерации>$<16 байт соли в base64url без '='>``.
+    Соль не секретна и читается клиентом перед вычислением хеша ключа.
+    """
+    iterations = int(iterations)
+    if iterations < 100_000 or iterations > 5_000_000:
+        raise ValueError("Недопустимое число итераций PBKDF2")
+    salt = secrets.token_bytes(ADMIN_KEY_SALT_BYTES)
+    encoded = base64.urlsafe_b64encode(salt).decode("ascii").rstrip("=")
+    return f"{ADMIN_KEY_KDF_SCHEME}${iterations}${encoded}"
+
+
+def parse_admin_key_salt(raw: Any) -> tuple[int, bytes]:
+    """Проверяет ``admin_key_salt`` и возвращает (итерации, соль)."""
+    if not isinstance(raw, str):
+        raise ValueError("Не задана соль админ-ключа (/settings/admin_key_salt)")
+    match = ADMIN_KEY_SALT_RE.fullmatch(raw.strip())
+    if not match:
+        raise ValueError("Некорректный формат /settings/admin_key_salt")
+    iterations = int(match.group(1))
+    if iterations < 100_000 or iterations > 5_000_000:
+        raise ValueError("Недопустимое число итераций PBKDF2 в /settings/admin_key_salt")
+    try:
+        salt = base64.urlsafe_b64decode(match.group(2) + "==")
+    except Exception as exc:
+        raise ValueError("Некорректная соль в /settings/admin_key_salt") from exc
+    if len(salt) != ADMIN_KEY_SALT_BYTES:
+        raise ValueError("Некорректная длина соли в /settings/admin_key_salt")
+    return iterations, salt
+
+
+def derive_admin_key_hash(key: str, salt_metadata: Any) -> str:
+    """PBKDF2-HMAC-SHA256 хеш админ-ключа по сохранённой соли и параметрам."""
+    iterations, salt = parse_admin_key_salt(salt_metadata)
+    if not isinstance(key, str) or not key:
+        raise ValueError("Админ-ключ не может быть пустым")
+    return hashlib.pbkdf2_hmac(
+        "sha256",
+        key.encode("utf-8"),
+        salt,
+        iterations,
+        dklen=32,
+    ).hex()
+
+
 def admin_session_payload(
     key: str,
+    salt_metadata: str,
     now_ms: int | None = None,
     ttl_ms: int = ADMIN_SESSION_TTL_MS,
 ) -> dict[str, Any]:
     """Данные для ``/admin_sessions/<uid>``: хеш ключа и время окончания."""
     started_at = utc_now_ms() if now_ms is None else int(now_ms)
     return {
-        "key_hash": sha256_hex(key),
+        "key_hash": derive_admin_key_hash(key, salt_metadata),
         "expires_at": started_at + int(ttl_ms),
     }
 
