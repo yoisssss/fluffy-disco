@@ -27,6 +27,7 @@ from aiva_core import (  # noqa: E402
     VIDEO_TEXT_FALLBACK,
     UpdateDownloadError,
     admin_session_payload,
+    cleanup_update_leftovers,
     decode_file_data_url,
     decode_image_data_url,
     decode_video_data_url,
@@ -48,6 +49,7 @@ from aiva_core import (  # noqa: E402
     is_valid_email,
     is_valid_uid,
     is_verify_request_approved,
+    is_version_stale,
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
@@ -121,6 +123,56 @@ def test_version_tuple_equal_and_invalid():
     assert version_tuple("beta-0.2.0") == version_tuple("BETA-0.2.0")
     # None не должен ронять сравнение версий: цифр нет, остаются только буквы.
     assert version_tuple(None) == ((), tuple(ord(char) for char in "none"))
+
+
+@pytest.mark.parametrize(
+    "app, latest, expected",
+    [
+        ("beta-0.5.1", "beta-0.5.4", True),
+        ("beta-0.5.0", "beta-0.5.3", True),
+        ("beta-0.4.2", "beta-0.5.4", True),
+        ("beta-0.5.b", "beta-0.5.14", True),
+        ("beta-0.5.a", "beta-0.5.13", True),
+        ("beta-0.5.2", "beta-0.5.4", False),
+        ("beta-0.5.3", "beta-0.5.4", False),
+        ("beta-0.5.4", "beta-0.5.4", False),
+        ("beta-0.5.4", "beta-0.5.3", False),
+        ("beta-0.5.14", "beta-0.5.b", False),
+        ("", "beta-0.5.4", False),
+        ("beta-0.5.4", None, False),
+    ],
+)
+def test_is_version_stale_requires_three_versions_gap(app, latest, expected):
+    assert is_version_stale(app, latest) is expected
+
+
+def test_cleanup_update_leftovers_removes_only_update_temp_items(tmp_path):
+    update_dir = tmp_path / "aiva_update_abc123"
+    update_dir.mkdir()
+    (update_dir / "aiva_update.apk").write_bytes(b"apk")
+    loose_file = tmp_path / "aiva_update.apk"
+    loose_file.write_bytes(b"old")
+    keep_dir = tmp_path / "other_dir"
+    keep_dir.mkdir()
+    keep_file = tmp_path / "notes.txt"
+    keep_file.write_text("keep", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = tmp_path / "aiva_update_link"
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        link = None
+    removed = cleanup_update_leftovers(
+        [str(tmp_path), str(tmp_path), "", str(tmp_path / "missing")]
+    )
+    expected_removed = 2 + (1 if link is not None else 0)
+    assert removed == expected_removed
+    assert not update_dir.exists()
+    assert not loose_file.exists()
+    assert keep_dir.exists() and keep_file.exists()
+    assert outside.exists()
+    assert cleanup_update_leftovers(None) == 0
 
 
 def test_dm_chat_key_is_order_independent():
@@ -711,19 +763,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_5_3():
+def test_current_release_version_is_beta_0_5_5():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.5.3"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.3"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.5.3"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.5.5"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.5"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.5.5"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.5.3 -> 0.5.3" in ios_workflow
+    assert "beta-0.5.5 -> 0.5.5" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.5.3" in ios_docs
-    assert "`beta-0.5.3` → `0.5.3`" in ios_docs
+    assert "CFBundleShortVersionString = 0.5.5" in ios_docs
+    assert "`beta-0.5.5` → `0.5.5`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -747,6 +799,42 @@ def test_ios_update_opens_ipa_link_in_external_browser():
     docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
     assert "https://clck.ru/3XmPXK" in docs
     assert "во внешнем браузере" in docs
+
+
+def test_stale_version_lockout_gate_in_native_and_web_clients():
+    root = Path(__file__).resolve().parents[1]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    for source in (native, web):
+        assert "is_version_stale" in source
+        assert "show_version_expired" in source
+        assert '"Версия устарела."' in source
+        assert '"Обновите приложение."' in source
+        assert '"Обновить"' in source
+        assert "if version_expired:" in source
+        assert "version_expired = True" in source
+        start = source.index("async def show_version_expired")
+        end = source.index("async def load_verified", start)
+        expired_screen = source[start:end]
+        assert expired_screen.index("await set_presence(_uid, False)") < expired_screen.index("is_maintenance = True")
+    assert "if await db_version_is_stale():" in native
+    assert "if await check_update():" in native
+    assert "await show_version_expired()" in native
+    assert "if await version_is_stale_now():" in web
+    assert "last_version_check" in web
+    assert "await show_version_expired()" in web
+    assert 'WEB_UPDATE_URL = "https://yoisssss.github.io/fluffy-disco/"' in web
+
+
+def test_ios_workflow_posts_telegram_after_ipa_build():
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
+    assert "Attach IPA to APK release" in workflow
+    assert "Telegram - post about iOS release" in workflow
+    assert "TG_BOT_TOKEN" in workflow and "TG_CHAT_ID" in workflow
+    assert "https://clck.ru/3XmPXK" in workflow
+    assert "awk -F'\"' '/^version = / {print $2; exit}' pyproject.toml" in workflow
+    assert workflow.index("Telegram - post about iOS release") > workflow.index("Attach IPA to APK release")
 
 
 def test_video_extension_is_declared_for_all_builds():
@@ -792,7 +880,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.5.3",
+        "beta-0.5.5",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -853,8 +941,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.3"
-    assert cmd[cmd.index("--file-version") + 1] == "0.5.3.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.5.5"
+    assert cmd[cmd.index("--file-version") + 1] == "0.5.5.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -874,6 +962,25 @@ def test_windows_client_uses_portable_exe_for_updates():
     ):
         assert snippet in text, snippet
     assert "установщик" not in text.lower()
+
+
+def test_android_update_cleanup_removes_downloaded_package_after_update():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "src" / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        "def _update_cleanup_roots() -> list[str]:",
+        'for key in ("FLET_APP_STORAGE_TEMP", "FLET_APP_STORAGE_CACHE", "FLET_APP_STORAGE_DATA"):',
+        "cleanup_update_leftovers(_update_cleanup_roots())",
+        'tempfile.mkdtemp(prefix="aiva_update_")',
+        "_keep_dir = True",
+        "nonlocal _keep_dir",
+    ):
+        assert snippet in text, snippet
+    assert text.index("cleanup_update_leftovers(_update_cleanup_roots())") < text.index(
+        'tempfile.mkdtemp(prefix="aiva_update_")'
+    )
+    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
+    assert "`aiva_update_*`" in docs and "удаляется" in docs
 
 
 def test_video_helpers_round_trip_and_names():

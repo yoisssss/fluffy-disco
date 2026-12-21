@@ -29,6 +29,7 @@ from aiva_core import (
     VIDEO_TEXT_FALLBACK,
     UpdateDownloadError,
     admin_session_payload,
+    cleanup_update_leftovers,
     dm_chat_key,
     download_parallel_ranges,
     file_download_data,
@@ -43,6 +44,7 @@ from aiva_core import (
     is_valid_email,
     is_valid_uid,
     is_verify_request_approved,
+    is_version_stale,
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
@@ -123,7 +125,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.5.3"
+APP_VERSION = "beta-0.5.5"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -139,6 +141,19 @@ VIDEO_CACHE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 VIDEO_CACHE_MAX_ENTRIES = 24
 _VIDEO_CACHE_DIR = ""
 _VIDEO_CACHE_READY: "OrderedDict[str, str]" = OrderedDict()
+
+
+def _update_cleanup_roots() -> list[str]:
+    roots: list[str] = []
+    for key in ("FLET_APP_STORAGE_TEMP", "FLET_APP_STORAGE_CACHE", "FLET_APP_STORAGE_DATA"):
+        value = (os.environ.get(key) or "").strip()
+        if value:
+            roots.append(value)
+    try:
+        roots.append(tempfile.gettempdir())
+    except Exception:
+        pass
+    return roots
 
 
 def _prune_video_cache(directory: str) -> None:
@@ -278,6 +293,7 @@ def main(page: ft.Page):
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
     is_maintenance = False
     maintenance_watch_running = False
+    version_expired = False
     poll_generation = 0
     session_check_offline = False
     verified_uids = set()
@@ -506,6 +522,8 @@ def main(page: ft.Page):
             raise Exception("Не удалось проверить подтверждение — проверьте интернет и попробуйте снова")
 
     def show_verify_screen(notice=None):
+        if version_expired:
+            return
         dark = page.theme_mode == ft.ThemeMode.DARK
         p = palette(dark)
         page.clean(); page.padding = 0
@@ -680,6 +698,13 @@ def main(page: ft.Page):
         return platform == ft.PagePlatform.WINDOWS or str(platform).lower() in ("windows", "pageplatform.windows")
 
     apk_installer = None
+    if not is_ios() and not is_windows():
+        try:
+            _removed_updates = cleanup_update_leftovers(_update_cleanup_roots())
+            if _removed_updates:
+                log.debug("update cleanup: удалено элементов: %s", _removed_updates)
+        except Exception as ex:
+            log.debug("update cleanup: %s", ex)
     if FletApkInstaller is not None and not is_ios() and not is_windows():
         try:
             apk_installer = FletApkInstaller()
@@ -732,6 +757,8 @@ def main(page: ft.Page):
 
     def show_maintenance():
         nonlocal active_chat_id, is_maintenance, poll_generation, maintenance_watch_running
+        if version_expired:
+            return
         poll_generation += 1
         is_maintenance = True; active_chat_id = None
         dark = page.theme_mode == ft.ThemeMode.DARK
@@ -761,15 +788,17 @@ def main(page: ft.Page):
         # раз в 30 секунд проверяем, не закончились ли техработы
         nonlocal is_maintenance, maintenance_watch_running
         try:
-            while is_maintenance:
+            while is_maintenance and not version_expired:
                 await asyncio.sleep(30)
-                if not is_maintenance:
+                if not is_maintenance or version_expired:
                     return
                 try:
                     flag = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/maintenance.json")).json()
                 except Exception:
                     log.debug("maintenance_watch: нет связи с БД")
                     continue
+                if version_expired:
+                    return
                 if flag not in [1, "1"]:
                     is_maintenance = False
                     show_login("Технические работы завершены — войдите снова.")
@@ -786,6 +815,8 @@ def main(page: ft.Page):
 
     async def maintenance_kick():
         nonlocal is_maintenance, active_chat_id, poll_generation
+        if version_expired:
+            return True
         if not await maintenance_enabled():
             return False
         if is_admin_account():
@@ -796,6 +827,60 @@ def main(page: ft.Page):
         reset_auth_state()
         show_maintenance()
         return True
+
+    async def db_version_is_stale():
+        try:
+            db_ver = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/version.json")).json()
+        except Exception:
+            return False
+        return is_version_stale(APP_VERSION, db_ver)
+
+    async def launch_ios_update():
+        try:
+            await url_launcher.launch_url(
+                IOS_UPDATE_URL,
+                mode=ft.LaunchMode.EXTERNAL_APPLICATION,
+            )
+        except Exception as ex:
+            log.debug("ios update launch_url: %s", ex)
+
+    async def show_version_expired():
+        nonlocal active_chat_id, is_maintenance, poll_generation, version_expired
+        poll_generation += 1
+        version_expired = True
+        active_chat_id = None
+        _uid = current_uid
+        if _uid:
+            await set_presence(_uid, False)
+        is_maintenance = True
+        reset_auth_state()
+        await clear_session()
+        dark = page.theme_mode == ft.ThemeMode.DARK
+        p = palette(dark)
+        page.clean(); page.padding = 0
+        _w = min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420
+
+        def update_now(e):
+            if is_ios():
+                page.run_task(launch_ios_update)
+            else:
+                page.run_task(download_update)
+
+        card = glass_card(
+            ft.Column([
+                brand_mark(p, 54),
+                eyebrow("Aiva Messenger", p),
+                display_text("Версия устарела.", p, size=25, text_align=ft.TextAlign.CENTER),
+                body_text("Обновите приложение.", p, size=14, text_align=ft.TextAlign.CENTER),
+                ft.Container(height=6),
+                primary_button("Обновить", p, width=_w - 48, height=42, on_click=update_now),
+                body_text(f"Aiva Messenger · {APP_VERSION}", p, size=11, color_key="soft", text_align=ft.TextAlign.CENTER),
+            ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+            p, width=_w, padding=26,
+        )
+        stack, _backdrop = screen_stack(dark, card)
+        page.add(ft.SafeArea(stack, expand=True))
+        page.update()
 
     update_prompted = False
 
@@ -812,17 +897,7 @@ def main(page: ft.Page):
             def open_ios_update(e):
                 update_dialog.open = False
                 page.update()
-
-                async def _launch_ios_update():
-                    try:
-                        await url_launcher.launch_url(
-                            IOS_UPDATE_URL,
-                            mode=ft.LaunchMode.EXTERNAL_APPLICATION,
-                        )
-                    except Exception as ex:
-                        log.debug("ios update launch_url: %s", ex)
-
-                page.run_task(_launch_ios_update)
+                page.run_task(launch_ios_update)
 
             update_dialog = cosmic_dialog(
                 "Доступно обновление",
@@ -1081,14 +1156,15 @@ def main(page: ft.Page):
                 log.warning("update download: SHA-256 не совпадает")
                 _show_update_error("Не удалось подтвердить подлинность обновления (SHA-256 не совпадает). Файл удалён, запуск отменён.")
                 return
-            _keep_dir = True
             dl_dialog.open = False
             page.update()
 
             def _open_update():
+                nonlocal _keep_dir
                 if is_win:
                     try:
                         os.startfile(_dl_path)
+                        _keep_dir = True
                         return True
                     except Exception:
                         return False
@@ -1097,6 +1173,7 @@ def main(page: ft.Page):
                 try:
                     apk_installer.path = _dl_path
                     apk_installer.install()
+                    _keep_dir = True
                     return True
                 except Exception:
                     return False
@@ -1148,15 +1225,20 @@ def main(page: ft.Page):
         try:
             db_ver = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/version.json")).json()
         except Exception:
-            return
-        if not db_ver or update_prompted:
-            return
+            return False
+        if not db_ver:
+            return False
         try:
-            if version_tuple(db_ver) > version_tuple(APP_VERSION):
+            if is_version_stale(APP_VERSION, db_ver):
+                update_prompted = True
+                await show_version_expired()
+                return True
+            if version_tuple(db_ver) > version_tuple(APP_VERSION) and not update_prompted:
                 update_prompted = True
                 show_update_dialog(str(db_ver))
         except Exception as ex:
             log.warning("check_update: %s", ex)
+        return False
 
     async def load_verified():
         try:
@@ -1397,6 +1479,8 @@ def main(page: ft.Page):
 
     def show_login(error_msg=None):
         nonlocal is_maintenance
+        if version_expired:
+            return
         is_maintenance = False
         reset_auth_state()
         dark = page.theme_mode == ft.ThemeMode.DARK
@@ -1428,6 +1512,8 @@ def main(page: ft.Page):
 
         async def do_login(e):
             nonlocal user_info, current_email, current_uid, current_name
+            if version_expired:
+                return
             email = normalize_email(email_input.value)
             password = pass_input.value or ""
             if not is_valid_email(email):
@@ -1479,6 +1565,8 @@ def main(page: ft.Page):
 
         async def do_register(e):
             nonlocal user_info, current_email, current_uid, current_name
+            if version_expired:
+                return
             if await maintenance_enabled():
                 show_maintenance()
                 return
@@ -1722,6 +1810,8 @@ def main(page: ft.Page):
     pending_initial_chat = None
 
     def build_main_layout():
+        if version_expired:
+            return
         try:
             nonlocal pending_initial_chat
             _old_cleanup = notify_state.get("layout_cleanup")
@@ -2800,8 +2890,11 @@ def main(page: ft.Page):
                                     active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
                         if now - last_verified_refresh >= 30:
                             last_verified_refresh = now
-                            try: await check_update()
-                            except Exception as ex: log.debug("poll_messages: check_update: %s", ex)
+                            try:
+                                if await check_update():
+                                    return
+                            except Exception as ex:
+                                log.debug("poll_messages: check_update: %s", ex)
                             await load_verified()
                         if (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30):
                             last_users_refresh = now
@@ -3659,6 +3752,9 @@ def main(page: ft.Page):
     async def init_app():
         nonlocal user_info, current_email, current_uid, current_name, admin_uid
         _session_loop["loop"] = asyncio.get_running_loop()
+        if await db_version_is_stale():
+            await show_version_expired()
+            return
         session = parse_session_payload(await load_session())
         if session:
             try:

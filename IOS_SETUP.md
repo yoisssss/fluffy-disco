@@ -11,7 +11,7 @@ Android-сборка APK остаётся без изменений (`.github/wo
    секреты сертификата workflow не использует.
 2. Xcode Archive упаковывается в `build/ipa/aiva-ios-unsigned.ipa`.
 3. Проверяются структура архива, `Info.plist` (`CFBundleIdentifier =
-   com.yoisss.aiva`, `CFBundleShortVersionString = 0.5.3`) и
+   com.yoisss.aiva`, `CFBundleShortVersionString = 0.5.5`) и
    `CFBundleVersion`.
 4. IPA загружается в артефакт `aiva-ios-ipa` и прикрепляется к тому же GitHub
    Release, что и Android APK, под именем `aiva-ios.ipa`; рядом публикуется
@@ -54,18 +54,25 @@ workflow их не читает и подпись не выполняет. Пр�
 ### Версия и обновления
 
 - Версия в `Info.plist` берётся из `pyproject.toml` в числовом виде:
-  `beta-0.5.3` → `0.5.3` (буквенный компонент после цифр тоже считается
+  `beta-0.5.5` → `0.5.5` (буквенный компонент после цифр тоже считается
   продолжением версии: например, `beta-0.3.a` → `0.3.10`, `a` → 10,
   `b` → 11 и т. д.).
 - Номер сборки (build number) — номер запуска GitHub Actions.
-- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.5.3`
-  в БД выставляется `beta-0.5.3`, чтобы старые клиенты `beta-0.2.9` увидели
+- `/settings/version` в Firebase workflow не меняет; для релиза `beta-0.5.5`
+  в БД выставляется `beta-0.5.5`, чтобы старые клиенты `beta-0.2.9` увидели
   обновление.
 - Bundle id приложения — `com.yoisss.aiva` (в `pyproject.toml`,
   `build-ios.yml` и проверке `Info.plist`).
 - На iOS отключены Android-обновления через APK и `FletApkInstaller`:
   при новой версии в приложении показывается диалог со ссылкой на IPA, кнопка
   «Скачать» открывает `https://clck.ru/3XmPXK` во внешнем браузере.
+- Если версия приложения отстаёт от `/settings/version` на 3 и более версии
+  (или у приложения более старые major/minor), показывается блокирующий экран
+  «Версия устарела.» / «Обновите приложение.» с кнопкой «Обновить»: на iOS она
+  открывает `https://clck.ru/3XmPXK` во внешнем браузере, на Windows/Android
+  запускает загрузку обновления, в веб-версии перезагружает приложение.
+- После прикрепления IPA к релизу workflow отправляет сообщение в Telegram
+  (`TG_BOT_TOKEN`, `TG_CHAT_ID`) о готовой iOS-сборке со ссылкой на IPA.
 
 ## PWA и ярлык сайта на iPhone
 
