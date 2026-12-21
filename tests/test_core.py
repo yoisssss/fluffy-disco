@@ -166,12 +166,13 @@ def test_cleanup_update_leftovers_removes_only_update_temp_items(tmp_path):
     removed = cleanup_update_leftovers(
         [str(tmp_path), str(tmp_path), "", str(tmp_path / "missing")]
     )
-    expected_removed = 2 + (1 if link is not None else 0)
-    assert removed == expected_removed
+    assert removed == 2
     assert not update_dir.exists()
     assert not loose_file.exists()
     assert keep_dir.exists() and keep_file.exists()
     assert outside.exists()
+    if link is not None:
+        assert link.is_symlink() and outside.exists()
     assert cleanup_update_leftovers(None) == 0
 
 
