@@ -128,7 +128,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.1"
+APP_VERSION = "beta-0.6.3"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -296,6 +296,8 @@ def main(page: ft.Page):
     user_info, current_email, current_uid, current_name, active_chat_id = None, "", "", "", None
     is_maintenance = False
     maintenance_watch_running = False
+    maintenance_last_check = 0.0
+    maintenance_cached = False
     version_expired = False
     poll_generation = 0
     session_check_offline = False
@@ -810,11 +812,17 @@ def main(page: ft.Page):
             maintenance_watch_running = False
 
     async def maintenance_enabled():
+        nonlocal maintenance_last_check, maintenance_cached
+        now = time.monotonic()
+        if maintenance_last_check and now - maintenance_last_check < 5.0:
+            return maintenance_cached
         try:
             flag = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/maintenance.json")).json()
         except Exception:
             return False
-        return flag in [1, "1"]
+        maintenance_last_check = now
+        maintenance_cached = flag in [1, "1"]
+        return maintenance_cached
 
     async def maintenance_kick():
         nonlocal is_maintenance, active_chat_id, poll_generation
@@ -1898,7 +1906,10 @@ def main(page: ft.Page):
                 font_family=FONT_BODY, color=p["ink"], expand=True,
                 no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS,
             )
-            chat_list = ft.ListView(expand=True, spacing=10, auto_scroll=True, padding=ft.Padding.symmetric(horizontal=14, vertical=10))
+            chat_list = ft.ListView(
+                expand=True, spacing=10, auto_scroll=True, auto_scroll_animation=0,
+                padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+            )
             new_message = field(
                 p, hint_text="Сообщение...", expand=True, border_radius=22, text_size=14,
                 content_padding=ft.Padding.symmetric(horizontal=16, vertical=12),
@@ -2866,7 +2877,7 @@ def main(page: ft.Page):
 
             notify_state["refresh_sidebar"] = load_chats_sidebar
             poll_wakeup = asyncio.Event()
-            POLL_INTERVAL = 0.75  # быстрый опрос активного чата, секунд
+            POLL_INTERVAL = 0.5  # быстрый опрос активного чата, секунд
 
             async def switch_chat(chat_id, title):
                 nonlocal active_chat_id, poll_generation, reply_target
@@ -2904,6 +2915,16 @@ def main(page: ft.Page):
                 rendered_layout_sig = None
                 rendered_ids: list[str] = []
                 rendered_sigs: list[tuple] = []
+
+                async def _fetch_optional(url):
+                    try:
+                        _r = await asyncio.to_thread(get_req, url)
+                        if _r.status_code == 200:
+                            return _r.json()
+                    except Exception as ex:
+                        log.debug("poll_messages: %s", ex)
+                    return None
+
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
@@ -2926,24 +2947,29 @@ def main(page: ft.Page):
                             except Exception as ex:
                                 log.debug("poll_messages: check_update: %s", ex)
                             await load_verified()
-                        if (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30):
+                        need_users = (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30)
+                        need_presence = (not presence_map and now - last_presence_refresh >= 5) or (now - last_presence_refresh >= 10)
+                        if need_users:
                             last_users_refresh = now
-                            try:
-                                users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
-                            except Exception as ex:
-                                log.debug("poll_messages: users не обновлены: %s", ex)
-                        if (not presence_map and now - last_presence_refresh >= 5) or (now - last_presence_refresh >= 10):
+                        if need_presence:
                             last_presence_refresh = now
-                            try:
-                                presence_map = (await asyncio.to_thread(get_req, f"{DB_URL}/presence.json")).json() or {}
-                            except Exception as ex:
-                                log.debug("poll_messages: presence не обновлён: %s", ex)
-                        _now_ms = utc_now_ms()
-                        online_map = {
-                            uid: is_presence_online(raw, now_ms=_now_ms)
-                            for uid, raw in presence_map.items()
-                        } if isinstance(presence_map, dict) else {}
-                        res = await asyncio.to_thread(get_req, f"{db_path}.json")
+                        requests = [asyncio.to_thread(get_req, f"{db_path}.json")]
+                        if need_users:
+                            requests.append(_fetch_optional(f"{DB_URL}/users.json"))
+                        if need_presence:
+                            requests.append(_fetch_optional(f"{DB_URL}/presence.json"))
+                        results = await asyncio.gather(*requests)
+                        res = results[0]
+                        result_index = 1
+                        if need_users:
+                            _users = results[result_index]
+                            result_index += 1
+                            if isinstance(_users, dict):
+                                users_map = _users
+                        if need_presence:
+                            _presence = results[result_index]
+                            if isinstance(_presence, dict):
+                                presence_map = _presence
                         if res.status_code == 401:
                             if not await check_session():
                                 if session_check_offline:
@@ -2951,6 +2977,11 @@ def main(page: ft.Page):
                                 else:
                                     active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
                         data = res.json() if res.status_code == 200 else None
+                        _now_ms = utc_now_ms()
+                        online_map = {
+                            uid: is_presence_online(raw, now_ms=_now_ms)
+                            for uid, raw in presence_map.items()
+                        } if isinstance(presence_map, dict) else {}
                         valid_msgs = visible_messages_for(parse_messages(data), current_uid)
                         messages_sig = tuple(
                             (
@@ -3029,65 +3060,63 @@ def main(page: ft.Page):
                         pass
                     poll_wakeup.clear()
 
-            SEND_COOLDOWN = 1.125  # кулдаун между сообщениями, секунд
-            send_next_allowed = 0.0
-            send_in_flight = False
+            send_lock = asyncio.Lock()
 
             async def do_send(e):
-                nonlocal send_next_allowed, send_in_flight, reply_target, pending_image, pending_sticker, pending_file, pending_video
-                now = datetime.datetime.now().timestamp()
-                if send_in_flight or now < send_next_allowed: return  # кд между сообщениями — не отправляем
-                text_value = (new_message.value or "").strip()
-                image_to_send = pending_image
-                sticker_to_send = pending_sticker
-                file_to_send = pending_file
-                video_to_send = pending_video
-                text_to_send = message_text_for_send(
-                    text_value, image_to_send, sticker_to_send, file_to_send, video_to_send,
-                )
-                if not text_to_send: return
-                send_next_allowed = now + SEND_COOLDOWN
-                send_in_flight = True
-                if await maintenance_kick():
-                    send_in_flight = False
-                    return
-                try:
-                    data = {
-                        "user": current_name,
-                        "uid": current_uid,
-                        "text": text_to_send,
-                        "timestamp": utc_now_ms(),
-                    }
-                    if image_to_send:
-                        data["image"] = image_to_send
-                    if sticker_to_send:
-                        data["sticker"] = sticker_to_send
-                    if video_to_send:
-                        data["video"] = dict(video_to_send)
-                    if file_to_send:
-                        data["file"] = dict(file_to_send)
-                    if reply_target:
-                        data["reply_to"] = dict(reply_target)
-                    await asyncio.to_thread(post_req, f"{messages_path(DB_URL, active_chat_id, current_uid)}.json", data)
-                    new_message.value = ""
-                    reply_target = None
-                    reply_text.value = ""
-                    reply_bar.visible = False
-                    if pending_image == image_to_send:
-                        _reset_pending_image()
-                    if pending_sticker == sticker_to_send:
-                        _reset_pending_sticker()
-                    if pending_file == file_to_send:
-                        _reset_pending_file()
-                    if pending_video == video_to_send:
-                        _reset_pending_video()
-                    poll_wakeup.set()
-                except Exception:
-                    log.exception("Не удалось отправить сообщение")
-                    page.snack_bar = snack(("Не удалось отправить сообщение. Проверьте интернет."))
-                    page.snack_bar.open = True
-                send_in_flight = False
-                page.update()
+                nonlocal reply_target, pending_image, pending_sticker, pending_file, pending_video
+                async with send_lock:
+                    raw_text = new_message.value or ""
+                    text_value = raw_text.strip()
+                    image_to_send = pending_image
+                    sticker_to_send = pending_sticker
+                    file_to_send = pending_file
+                    video_to_send = pending_video
+                    reply_to_send = dict(reply_target) if reply_target else None
+                    text_to_send = message_text_for_send(
+                        text_value, image_to_send, sticker_to_send, file_to_send, video_to_send,
+                    )
+                    if not text_to_send: return
+                    if await maintenance_kick():
+                        return
+                    chat_id = active_chat_id
+                    try:
+                        data = {
+                            "user": current_name,
+                            "uid": current_uid,
+                            "text": text_to_send,
+                            "timestamp": utc_now_ms(),
+                        }
+                        if image_to_send:
+                            data["image"] = image_to_send
+                        if sticker_to_send:
+                            data["sticker"] = sticker_to_send
+                        if video_to_send:
+                            data["video"] = dict(video_to_send)
+                        if file_to_send:
+                            data["file"] = dict(file_to_send)
+                        if reply_to_send:
+                            data["reply_to"] = reply_to_send
+                        await asyncio.to_thread(post_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json", data)
+                        if (new_message.value or "") == raw_text:
+                            new_message.value = ""
+                        if reply_to_send is not None and reply_target == reply_to_send:
+                            reply_target = None
+                            reply_text.value = ""
+                            reply_bar.visible = False
+                        if pending_image == image_to_send:
+                            _reset_pending_image()
+                        if pending_sticker == sticker_to_send:
+                            _reset_pending_sticker()
+                        if pending_file == file_to_send:
+                            _reset_pending_file()
+                        if pending_video == video_to_send:
+                            _reset_pending_video()
+                        poll_wakeup.set()
+                    except Exception:
+                        log.exception("Не удалось отправить сообщение")
+                        page.snack_bar = snack(("Не удалось отправить сообщение. Проверьте интернет."))
+                        page.snack_bar.open = True
+                    page.update()
             
             send_button.on_click = lambda e: page.run_task(do_send, e)
             new_message.on_submit = lambda e: page.run_task(do_send, e)
