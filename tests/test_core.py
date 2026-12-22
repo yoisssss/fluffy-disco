@@ -859,19 +859,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_1():
+def test_current_release_version_is_beta_0_6_3():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.3"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.3"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.3"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.1 -> 0.6.1" in ios_workflow
+    assert "beta-0.6.3 -> 0.6.3" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.1" in ios_docs
-    assert "`beta-0.6.1` → `0.6.1`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.3" in ios_docs
+    assert "`beta-0.6.3` → `0.6.3`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -879,6 +879,32 @@ def test_current_release_version_is_beta_0_6_1():
     assert 'bundle_id = "com.yoisss.aiva"' in pyproject
     assert 'bundle_id = "com.yoisss.messenger"' in pyproject
     assert "com.nonghyup.nheconomy.mdm" not in pyproject
+
+
+def test_main_clients_render_chat_instantly_and_send_without_cooldown():
+    root = Path(__file__).resolve().parents[1]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    for source in (native, web):
+        assert "auto_scroll=True, auto_scroll_animation=0" in source
+        assert "SEND_COOLDOWN" not in source
+        assert "send_next_allowed" not in source
+        assert "send_in_flight" not in source
+        assert "send_lock = asyncio.Lock()" in source
+        assert "poll_wakeup.set()" in source
+        assert "async def _fetch_optional(url):" in source
+        assert "last_session_check" in source
+        assert "last_users_refresh" in source
+        assert "maintenance_last_check" in source
+        assert "now - maintenance_last_check < 5.0" in source
+        assert "asyncio.wait_for(poll_wakeup.wait(), timeout=POLL_INTERVAL)" in source
+        assert "await asyncio.gather(load_chats_sidebar(), load_verified())" in source
+    assert "POLL_INTERVAL = 0.5" in native
+    assert "POLL_INTERVAL = 0.75" in web
+    assert 'requests = [asyncio.to_thread(get_req, f"{db_path}.json")]' in native
+    assert 'requests = [get_req(f"{db_path}.json")]' in web
+    web_poll = web.split("async def poll_messages", 1)[1].split("send_lock = asyncio.Lock()", 1)[0]
+    assert "asyncio.sleep(2)" not in web_poll
 
 
 def test_ios_update_opens_ipa_link_in_external_browser():
@@ -976,7 +1002,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.1",
+        "beta-0.6.3",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1037,8 +1063,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.1"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.1.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.3"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.3.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
