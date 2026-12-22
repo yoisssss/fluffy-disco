@@ -859,19 +859,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_0():
+def test_current_release_version_is_beta_0_6_1():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.0"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.0 -> 0.6.0" in ios_workflow
+    assert "beta-0.6.1 -> 0.6.1" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.0" in ios_docs
-    assert "`beta-0.6.0` → `0.6.0`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.1" in ios_docs
+    assert "`beta-0.6.1` → `0.6.1`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -976,7 +976,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.0",
+        "beta-0.6.1",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1037,8 +1037,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.0"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.0.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.1"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.1.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1501,7 +1501,8 @@ def test_database_rules_harden_users_verify_requests_and_updates():
     path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
     users = rules["users"]
-    assert users[".read"] is False
+    assert "auth != null" in users[".read"]
+    assert "maintenance" in users[".read"]
     user = users["$uid"]
     assert "auth.uid === $uid" in user[".read"]
     assert "verify_requests" in user[".read"]

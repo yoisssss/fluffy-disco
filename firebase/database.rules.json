@@ -3,7 +3,7 @@
     ".read": false,
     ".write": false,
     "users": {
-      ".read": false,
+      ".read": "auth != null && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true || (root.child('settings/verified').isString() && (',' + root.child('settings/verified').val() + ',').contains(',' + auth.uid + ',')) || root.child('settings/verified').hasChild(auth.uid) && root.child('settings/verified').child(auth.uid).val() === true || root.child('verify_requests').child(auth.uid).child('status').val() === 'approved' || auth.uid === root.child('settings').child('admin_uid').val()))",
         ".write": "auth != null && (auth.uid === $uid || (auth.uid === root.child('settings').child('admin_uid').val() && root.child('settings').child('admin_key_hash').isString() && root.child('settings').child('admin_key_salt').isString() && root.child('admin_sessions').child(auth.uid).child('expires_at').val() > now && root.child('admin_sessions').child(auth.uid).child('key_hash').val() === root.child('settings').child('admin_key_hash').val())) && (root.child('settings/maintenance').val() !== 1 || auth.uid === root.child('settings/admin_uid').val())",
