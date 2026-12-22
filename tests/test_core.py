@@ -1600,6 +1600,10 @@ def test_database_rules_gate_chat_and_protect_reactions_and_deletions():
         assert "auth.uid === $uid" in deleted[".write"]
         assert "newData.val() === true" in deleted[".validate"]
 
+    raw = path.read_text(encoding="utf-8")
+    assert ".matches('" not in raw
+    assert "(',' + root.child('settings/verified').val() + ',').contains(',' + auth.uid + ',')" in rules["messages"][".read"]
+
 
 def test_web_client_keeps_session_in_memory_and_admin_session_uses_salt():
     root = Path(__file__).resolve().parents[1]
