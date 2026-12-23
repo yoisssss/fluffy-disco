@@ -2,7 +2,7 @@
 name = "messenger"
 version = "0.6.6b0"
 dependencies = [
-    "flet",
+    "flet>=0.27.5",
     "flet-notifications",
     "flet-video==1.1.4",
     "pillow",
