@@ -52,7 +52,7 @@ jobs:
           text = open('pyproject.toml', encoding='utf-8').read()
           m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
           raw = m.group(1) if m else '1.0.0'
-          # beta-0.6.3 -> 0.6.3 (буквенный компонент после цифр — продолжение версии)
+          # beta-0.6.4 -> 0.6.4 (буквенный компонент после цифр — продолжение версии)
           num = re.search(r'(\d+(?:\.\d+)*)(?:\.([a-z]))?(?=$|[-+_])', raw.lower())
           if num:
               version = num.group(1)

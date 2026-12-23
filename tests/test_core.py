@@ -65,7 +65,11 @@ from aiva_core import (  # noqa: E402
     message_reaction_path,
     message_text_for_send,
     message_timestamp_ms,
+    merge_message_records,
+    messages_after_url,
     messages_path,
+    messages_tail_url,
+    newest_message_key,
     normalize_deleted_for,
     normalize_email,
     normalize_file_payload,
@@ -247,6 +251,30 @@ def test_messages_path():
     assert messages_path(DB, "global", "me") == f"{DB}/messages"
     assert messages_path(DB, "other", "me") == f"{DB}/dms/me_other/messages"
     assert messages_path(DB, "me", "other") == f"{DB}/dms/me_other/messages"
+
+
+def test_incremental_message_queries_fetch_tail_then_only_new_keys():
+    base = f"{DB}/messages"
+    tail = messages_tail_url(base, 50)
+    assert tail == f"{base}.json?orderBy=%22%24key%22&limitToLast=50"
+    after = messages_after_url(base, "-NxAbC123", 100)
+    assert "orderBy=%22%24key%22" in after
+    assert "startAt=%22-NxAbC123~%22" in after
+    assert "limitToFirst=100" in after
+    from_start = messages_after_url(base, "", 30)
+    assert "startAt" not in from_start
+    assert from_start.endswith("?orderBy=%22%24key%22&limitToFirst=30")
+
+    data = {
+        "-a": {"text": "one"},
+        "-b": {"text": "two"},
+        "service": "skip",
+    }
+    assert newest_message_key(data) == "-b"
+    assert newest_message_key(None) is None
+    target: dict[str, dict] = {}
+    assert merge_message_records(target, data) == 2
+    assert set(target) == {"-a", "-b"}
 
 
 def test_parse_messages_adds_ids_and_sorts_numeric_and_legacy_timestamps():
@@ -859,19 +887,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_3():
+def test_current_release_version_is_beta_0_6_4():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.3"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.3"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.3"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.4"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.4"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.4"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.3 -> 0.6.3" in ios_workflow
+    assert "beta-0.6.4 -> 0.6.4" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.3" in ios_docs
-    assert "`beta-0.6.3` → `0.6.3`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.4" in ios_docs
+    assert "`beta-0.6.4` → `0.6.4`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -901,10 +929,30 @@ def test_main_clients_render_chat_instantly_and_send_without_cooldown():
         assert "await asyncio.gather(load_chats_sidebar(), load_verified())" in source
     assert "POLL_INTERVAL = 0.5" in native
     assert "POLL_INTERVAL = 0.75" in web
-    assert 'requests = [asyncio.to_thread(get_req, f"{db_path}.json")]' in native
-    assert 'requests = [get_req(f"{db_path}.json")]' in web
+    native_poll = native.split("async def poll_messages", 1)[1].split("send_lock = asyncio.Lock()", 1)[0]
     web_poll = web.split("async def poll_messages", 1)[1].split("send_lock = asyncio.Lock()", 1)[0]
+    for poll_source in (native_poll, web_poll):
+        assert 'f"{db_path}.json"' not in poll_source
+        assert "messages_tail_url(db_path, CHAT_INITIAL_MESSAGES_LIMIT)" in poll_source
+        assert "messages_after_url(" in poll_source
+        assert "merge_message_records(loaded_raw" in poll_source
+        assert "newest_message_key(" in poll_source
     assert "asyncio.sleep(2)" not in web_poll
+
+
+def test_notifications_poll_only_new_message_keys():
+    root = Path(__file__).resolve().parents[1]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    for source in (native, web):
+        assert "async def fetch_notify_page" in source
+        assert "fetch_notify_messages" not in source
+        assert "limitToLast={limit}" not in source
+        assert "messages_tail_url(db_path, 1)" in source
+        assert "messages_after_url(db_path, cursor or None, NOTIFY_BATCH_LIMIT)" in source
+        assert 'cursors[chat_id] = newest_message_key(_initial) or ""' in source
+        assert "new_incoming_messages(known" not in source
+        assert "known = notify_state" not in source
 
 
 def test_ios_update_opens_ipa_link_in_external_browser():
@@ -1002,7 +1050,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.3",
+        "beta-0.6.4",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1063,8 +1111,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.3"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.3.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.4"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.4.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
