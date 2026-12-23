@@ -639,6 +639,7 @@ def primary_button(
     width=None,
     height: int = 46,
     expand: bool = False,
+    padding=None,
 ) -> ft.Button:
     kwargs = {
         "content": ft.Text(
@@ -654,7 +655,7 @@ def primary_button(
         "height": height,
         "style": ft.ButtonStyle(
             shape=ft.StadiumBorder(),
-            padding=ft.Padding.symmetric(horizontal=20, vertical=12),
+            padding=padding or ft.Padding.symmetric(horizontal=20, vertical=12),
             overlay_color=rgba(p["bg"], 0.10),
             elevation=0,
         ),
@@ -680,6 +681,7 @@ def ghost_button(
     height: int = 44,
     expand: bool = False,
     strong: bool = False,
+    padding=None,
 ) -> ft.OutlinedButton:
     kwargs = {
         "content": ft.Text(
@@ -695,7 +697,7 @@ def ghost_button(
             overlay_color=rgba(p["ink"], 0.08),
             side=ft.BorderSide(1, p["line_strong"] if strong else p["line"]),
             shape=ft.StadiumBorder(),
-            padding=ft.Padding.symmetric(horizontal=18, vertical=10),
+            padding=padding or ft.Padding.symmetric(horizontal=18, vertical=10),
         ),
         "on_click": on_click,
     }
