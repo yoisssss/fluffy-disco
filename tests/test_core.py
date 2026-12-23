@@ -915,19 +915,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_5():
+def test_current_release_version_is_beta_0_6_6():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.5"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.5"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.5"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.6"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.6"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.6"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.5 -> 0.6.5" in ios_workflow
+    assert "beta-0.6.6 -> 0.6.6" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.5" in ios_docs
-    assert "`beta-0.6.5` → `0.6.5`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.6" in ios_docs
+    assert "`beta-0.6.6` → `0.6.6`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -1078,7 +1078,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.5",
+        "beta-0.6.6",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1139,8 +1139,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.5"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.5.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.6"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.6.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1154,12 +1154,52 @@ def test_windows_client_uses_portable_exe_for_updates():
         "def is_windows():",
         'update_filename = "aiva_update.exe" if is_win else "aiva_update.apk"',
         "os.startfile(_dl_path)",
-        'done_btn = "Запустить" if is_win else "Открыть APK"',
+        'done_btn = "Запустить" if is_win else "Установить"',
         "Скачать новую портативную версию для Windows",
         'if "--self-test" in sys.argv:',
     ):
         assert snippet in text, snippet
     assert "установщик" not in text.lower()
+
+
+def test_update_completion_dialog_is_simple_and_waits_for_install_button():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "src" / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        'done_question = "Запустить?" if is_win else "Установить?"',
+        '"Обновление загружено"',
+        "body_text(done_question, p)",
+        'ghost_button("Отмена", p, on_click=_close_e)',
+        "primary_button(done_btn, p, on_click=_open_e)",
+        "apk_installer.path = _dl_path",
+        "apk_installer.install()",
+        "os.startfile(_dl_path)",
+    ):
+        assert snippet in text, snippet
+    assert "Файл проверен (SHA-256)" not in text
+    assert "Нажмите «Открыть APK»" not in text
+    assert "done_dlg.open = True\n            page.update()\n            _open_update()" not in text
+    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
+    assert "Обновление загружено" in docs
+    assert "«Отмена» /" in docs
+    assert "Установить" in docs
+
+
+def test_login_screen_actions_fit_narrow_mobile_width():
+    root = Path(__file__).resolve().parents[1]
+    for name in ("main.py", "main_web.py"):
+        text = (root / "src" / name).read_text(encoding="utf-8")
+        for snippet in (
+            "_title_size = 21 if _inner_w >= 250 else 18",
+            "_btn_padding = ft.Padding.symmetric(horizontal=12, vertical=10)",
+            'btn_login = primary_button("Войти", p, height=44, expand=True, padding=_btn_padding)',
+            'btn_register = ghost_button("Регистрация", p, height=44, expand=True, padding=_btn_padding)',
+            "ft.Row([btn_login, btn_register], spacing=10, width=_inner_w)",
+            'display_text("С возвращением", p, size=_title_size)',
+        ):
+            assert snippet in text, (name, snippet)
+        assert 'primary_button("Войти", p, width=150' not in text
+        assert 'ghost_button("Регистрация", p, width=150' not in text
 
 
 def test_android_update_cleanup_removes_downloaded_package_after_update():

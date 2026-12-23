@@ -134,7 +134,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.5"
+APP_VERSION = "beta-0.6.6"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -1310,25 +1310,20 @@ def main(page: ft.Page):
             def _close_e(e):
                 done_dlg.open = False
                 page.update()
-            done_text = (
-                f"Файл проверен (SHA-256) и сохранён: {_dl_path}. Нажмите «Запустить», чтобы открыть новую портативную версию Aiva."
-                if is_win
-                else f"Файл проверен (SHA-256) и сохранён: {_dl_path}. Нажмите «Открыть APK», чтобы установить его."
-            )
-            done_btn = "Запустить" if is_win else "Открыть APK"
+            done_question = "Запустить?" if is_win else "Установить?"
+            done_btn = "Запустить" if is_win else "Установить"
             done_dlg = cosmic_dialog(
                 "Обновление загружено",
-                body_text(done_text, p),
+                body_text(done_question, p),
                 p,
                 actions=[
-                    ghost_button("Закрыть", p, on_click=_close_e),
+                    ghost_button("Отмена", p, on_click=_close_e),
                     primary_button(done_btn, p, on_click=_open_e),
                 ],
             )
             page.overlay.append(done_dlg)
             done_dlg.open = True
             page.update()
-            _open_update()
         except Exception as ex:
             log.exception("download_update: %s", ex)
             try:
@@ -1644,11 +1639,13 @@ def main(page: ft.Page):
 
         _card_w = min(430, max(284, int((page.width or 0) - 40))) if (page.width or 0) else 430
         _inner_w = _card_w - 52
+        _title_size = 21 if _inner_w >= 250 else 18
+        _btn_padding = ft.Padding.symmetric(horizontal=12, vertical=10)
         email_input = field(p, label="Email", hint_text="you@example.com", width=_inner_w, on_submit=lambda e: _login_click(e))
         pass_input = field(p, label="Пароль", password=True, can_reveal_password=True, width=_inner_w, on_submit=lambda e: _login_click(e))
         loading_ring = ft.ProgressRing(visible=False, width=26, height=26, stroke_width=2, color=p["ink"])
-        btn_login = primary_button("Войти", p, width=150, height=44)
-        btn_register = ghost_button("Регистрация", p, width=150, height=44)
+        btn_login = primary_button("Войти", p, height=44, expand=True, padding=_btn_padding)
+        btn_register = ghost_button("Регистрация", p, height=44, expand=True, padding=_btn_padding)
         error_text = ft.Text(error_msg if error_msg else "", color=p["ink"], size=13, font_family=FONT_BODY, expand=True)
         error_banner = ft.Container(
             content=ft.Row([
@@ -1660,6 +1657,7 @@ def main(page: ft.Page):
             padding=ft.Padding.symmetric(horizontal=12, vertical=10),
             border_radius=14,
             visible=bool(error_msg),
+            width=_inner_w,
         )
 
         def show_error(msg):
@@ -1784,20 +1782,20 @@ def main(page: ft.Page):
 
         card = glass_card(
             ft.Column([
-                ft.Row([
-                    brand_mark(p, 46),
-                    ft.Column([
+                ft.Column([
+                    ft.Row([
+                        brand_mark(p, 46),
                         eyebrow("Aiva Messenger", p),
-                        display_text("С возвращением", p, size=21),
-                    ], spacing=4, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START, expand=True),
-                ], spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                    ], spacing=12, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                    display_text("С возвращением", p, size=_title_size),
+                ], spacing=8, tight=True, horizontal_alignment=ft.CrossAxisAlignment.START),
                 ft.Container(height=4),
                 body_text("Войдите, чтобы продолжить общение.", p, size=13, color_key="soft"),
                 ft.Container(height=2),
                 email_input,
                 pass_input,
                 error_banner,
-                ft.Row([btn_login, btn_register], alignment=ft.MainAxisAlignment.CENTER, spacing=10, tight=True),
+                ft.Row([btn_login, btn_register], spacing=10, width=_inner_w),
                 ft.Container(content=loading_ring, alignment=ft.Alignment(0, 0), height=30),
                 body_text(f"Aiva Messenger · {APP_VERSION}", p, size=11, color_key="soft", text_align=ft.TextAlign.CENTER),
             ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
