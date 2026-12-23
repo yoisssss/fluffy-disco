@@ -37,6 +37,7 @@ from aiva_core import (
     file_download_data,
     firebase_auth_error_message,
     format_download_eta,
+    format_download_eta_short,
     format_file_size,
     format_message_time,
     guess_file_mime,
@@ -133,7 +134,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.4"
+APP_VERSION = "beta-0.6.5"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -966,27 +967,111 @@ def main(page: ft.Page):
         dl_pb = ft.ProgressBar(width=240, color=p["ink"], bgcolor=p["line"])
         dl_pct = body_text("Подготовка…", p, size=13)
         dl_eta = body_text("Осталось примерно: оцениваем…", p, size=12)
+        dl_bar_progress = ft.ProgressRing(
+            width=22,
+            height=22,
+            stroke_width=2.5,
+            value=0,
+            color=p["ink"],
+            bgcolor=p["line"],
+        )
+        dl_bar_pct = body_text("0%", p, size=13, weight=ft.FontWeight.W_600)
+        dl_bar_eta = body_text("оцениваем…", p, size=12, color_key="muted", no_wrap=True)
+        dl_dialog = None
+        dl_bar = None
+        dl_active = False
+        dl_closing = False
+        dl_collapsed = False
+
+        def _collapse_download_dialog(e=None):
+            nonlocal dl_collapsed
+            if dl_closing or not dl_active:
+                return
+            dl_collapsed = True
+            if dl_bar is not None:
+                dl_bar.visible = True
+            try:
+                page.update()
+            except Exception:
+                log.debug("download dialog collapse update skipped", exc_info=True)
+
+        def _expand_download_dialog(e):
+            nonlocal dl_collapsed
+            if dl_closing or not dl_active or not dl_collapsed or dl_dialog is None:
+                return
+            dl_collapsed = False
+            if dl_bar is not None:
+                dl_bar.visible = False
+            dl_dialog.open = True
+            page.update()
+
+        def _close_download_view():
+            nonlocal dl_closing, dl_collapsed
+            dl_closing = True
+            dl_collapsed = False
+            if dl_bar is not None:
+                dl_bar.visible = False
+            if dl_dialog is not None:
+                dl_dialog.open = False
 
         def _render_download_progress(written, total, started_at):
             elapsed = time.monotonic() - started_at
             if total:
-                dl_pb.value = min(1.0, written / total)
-                dl_pct.value = f"{int(written * 100 / total)}%"
+                progress = min(1.0, written / total)
+                percent_text = f"{int(written * 100 / total)}%"
+                dl_pb.value = progress
+                dl_bar_progress.value = progress
+                dl_pct.value = percent_text
+                dl_bar_pct.value = percent_text
                 if elapsed >= 0.5:
                     eta_text = format_download_eta(written, total, elapsed)
                     if eta_text:
                         dl_eta.value = eta_text
+                    short_eta = format_download_eta_short(written, total, elapsed)
+                    if short_eta:
+                        dl_bar_eta.value = short_eta
                 elif written <= 0:
                     dl_eta.value = "Осталось примерно: оцениваем…"
             else:
-                dl_pct.value = f"{written // 1024} КБ"
+                kb_text = f"{written // 1024} КБ"
+                dl_bar_progress.value = None
+                dl_pct.value = kb_text
+                dl_bar_pct.value = kb_text
                 dl_eta.value = "Осталось примерно: неизвестно"
+                dl_bar_eta.value = "неизвестно"
             page.update()
 
         def _cancel_dl(e):
             dl_cancel_event.set()
-            dl_dialog.open = False
+            _close_download_view()
             page.update()
+
+        dl_bar_card = glass_card(
+            ft.Row([
+                dl_bar_progress,
+                dl_bar_pct,
+                ft.Container(expand=True),
+                dl_bar_eta,
+            ], spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+            p,
+            padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+            radius=18,
+            bgcolor=p["panel_strong"],
+        )
+        dl_bar_card.on_click = _expand_download_dialog
+        dl_bar = ft.Container(
+            left=0,
+            right=0,
+            bottom=0,
+            visible=False,
+            content=ft.SafeArea(
+                avoid_intrusions_top=False,
+                content=ft.Container(
+                    content=dl_bar_card,
+                    margin=ft.Margin.only(left=10, right=10, bottom=8),
+                ),
+            ),
+        )
         dl_dialog = cosmic_dialog(
             "Загрузка обновления",
             ft.Column([
@@ -999,13 +1084,16 @@ def main(page: ft.Page):
             p,
             actions=[ghost_button("Отмена", p, on_click=_cancel_dl)],
         )
+        dl_dialog.on_dismiss = _collapse_download_dialog
+        dl_active = True
+        page.overlay.append(dl_bar)
         page.overlay.append(dl_dialog)
         dl_dialog.open = True
         page.update()
 
         def _show_update_error(message):
             try:
-                dl_dialog.open = False
+                _close_download_view()
                 page.update()
             except Exception:
                 pass
@@ -1191,7 +1279,7 @@ def main(page: ft.Page):
                 log.warning("update download: SHA-256 не совпадает")
                 _show_update_error("Не удалось подтвердить подлинность обновления (SHA-256 не совпадает). Файл удалён, запуск отменён.")
                 return
-            dl_dialog.open = False
+            _close_download_view()
             page.update()
 
             def _open_update():
@@ -1247,11 +1335,20 @@ def main(page: ft.Page):
                 _show_update_error("Не удалось загрузить обновление. Проверьте интернет и попробуйте позже.")
             except Exception:
                 try:
-                    dl_dialog.open = False
+                    _close_download_view()
                     page.update()
                 except Exception:
                     pass
         finally:
+            dl_active = False
+            try:
+                if dl_bar is not None and dl_bar in page.overlay:
+                    page.overlay.remove(dl_bar)
+                if dl_dialog is not None and dl_dialog in page.overlay:
+                    page.overlay.remove(dl_dialog)
+                page.update()
+            except Exception:
+                log.debug("download dialog cleanup skipped", exc_info=True)
             if _dl_dir and not _keep_dir:
                 shutil.rmtree(_dl_dir, ignore_errors=True)
 

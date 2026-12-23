@@ -682,6 +682,16 @@ def format_download_eta(written: Any, total: Any, elapsed_seconds: Any) -> str:
     return f"Осталось примерно: {format_duration_short(eta)}"
 
 
+def format_download_eta_short(written: Any, total: Any, elapsed_seconds: Any) -> str:
+    """Компактная оценка времени для свёрнутой строки загрузки."""
+    eta = estimate_download_eta(written, total, elapsed_seconds)
+    if eta is None:
+        return ""
+    if eta <= 0:
+        return "<1 с"
+    return f"~{format_duration_short(eta)}"
+
+
 def _normalize_video_mime(raw: Any) -> str:
     value = str(raw or "").strip().lower()
     return value if value in VIDEO_MIME_TYPES else ""
