@@ -21,7 +21,7 @@ import threading
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
@@ -968,6 +968,62 @@ def messages_path(db_url: str, chat_id: str | None, current_uid: str) -> str:
     if chat_id == "global":
         return f"{db_url}/messages"
     return f"{db_url}/dms/{dm_chat_key(current_uid, chat_id or '')}/messages"
+
+
+CHAT_INITIAL_MESSAGES_LIMIT = 50
+CHAT_INCREMENTAL_MESSAGES_LIMIT = 100
+
+
+def messages_tail_url(db_path: str, limit: int = CHAT_INITIAL_MESSAGES_LIMIT) -> str:
+    """URL для первой загрузки только последних ``limit`` сообщений чата."""
+    return f"{db_path}.json?orderBy=%22%24key%22&limitToLast={int(limit)}"
+
+
+def messages_after_url(
+    db_path: str,
+    after_key: str | None,
+    limit: int = CHAT_INCREMENTAL_MESSAGES_LIMIT,
+) -> str:
+    """URL для сообщений строго новее ``after_key`` (по возрастанию ключей).
+
+    Ключи сообщений — хронологические push-ID, поэтому ``startAt`` с
+    лексикографически следующим значением позволяет не перекачивать уже
+    загруженную историю. Пустой ``after_key`` читает чат с начала.
+    """
+    if after_key:
+        start = quote(f'"{after_key}~"', safe="")
+        return (
+            f"{db_path}.json?orderBy=%22%24key%22"
+            f"&startAt={start}&limitToFirst={int(limit)}"
+        )
+    return f"{db_path}.json?orderBy=%22%24key%22&limitToFirst={int(limit)}"
+
+
+def newest_message_key(data: Any) -> str | None:
+    """Самый новый ключ сообщения в ответе RTDB или ``None``."""
+    if not isinstance(data, dict) or "text" in data:
+        return None
+    keys = [
+        str(message_id)
+        for message_id, raw in data.items()
+        if isinstance(raw, dict) and "text" in raw
+    ]
+    return max(keys) if keys else None
+
+
+def merge_message_records(
+    target: dict[str, dict[str, Any]],
+    data: Any,
+) -> int:
+    """Добавляет записи сообщений из ответа RTDB в ``target``; вернёт число строк."""
+    if not isinstance(data, dict) or "text" in data:
+        return 0
+    added = 0
+    for message_id, raw in data.items():
+        if isinstance(raw, dict) and "text" in raw:
+            target[str(message_id)] = raw
+            added += 1
+    return added
 
 
 def parse_messages(data: Any) -> list[dict[str, Any]]:

@@ -17,6 +17,8 @@ import shutil
 from collections import OrderedDict
 
 from aiva_core import (
+    CHAT_INCREMENTAL_MESSAGES_LIMIT,
+    CHAT_INITIAL_MESSAGES_LIMIT,
     FILE_TEXT_FALLBACK,
     IMAGE_TEXT_FALLBACK,
     PRESENCE_HEARTBEAT_SECONDS,
@@ -50,12 +52,15 @@ from aiva_core import (
     make_image_data_url,
     make_reply_payload,
     make_video_payload,
+    merge_message_records,
     message_timestamp_ms,
     message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
+    messages_after_url,
     messages_path,
-    new_incoming_messages,
+    messages_tail_url,
+    newest_message_key,
     normalize_email,
     normalize_file_payload,
     normalize_image_data_url,
@@ -128,7 +133,7 @@ except Exception:
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.3"
+APP_VERSION = "beta-0.6.4"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -315,6 +320,7 @@ def main(page: ft.Page):
         "session": 0,
         "watch_token": 0,
         "known": {},
+        "cursors": {},
         "peers": set(),
         "next_id": 1,
         "switch_chat": None,
@@ -747,6 +753,7 @@ def main(page: ft.Page):
         notify_state["session"] += 1
         notify_state["watch_token"] += 1
         notify_state["known"] = {}
+        notify_state["cursors"] = {}
         notify_state["peers"] = set()
         notify_state["switch_chat"] = None
         notify_state["refresh_sidebar"] = None
@@ -1377,13 +1384,13 @@ def main(page: ft.Page):
                 log.debug("open_settings: %s", ex)
         _notify_snack("Не удалось включить уведомления — разрешите их в настройках")
 
-    async def fetch_notify_messages(chat_id):
-        limit = NOTIFY_BATCH_LIMIT
-        if chat_id == "global":
-            url = f"{DB_URL}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
-        else:
-            key = dm_chat_key(current_uid, chat_id)
-            url = f"{DB_URL}/dms/{key}/messages.json?orderBy=%22%24key%22&limitToLast={limit}"
+    async def fetch_notify_page(chat_id, cursor="", initial=False):
+        db_path = messages_path(DB_URL, chat_id, current_uid)
+        url = (
+            messages_tail_url(db_path, 1)
+            if initial
+            else messages_after_url(db_path, cursor or None, NOTIFY_BATCH_LIMIT)
+        )
         try:
             res = await asyncio.to_thread(get_req, url)
         except Exception as ex:
@@ -1392,9 +1399,10 @@ def main(page: ft.Page):
         if res.status_code != 200:
             return None
         try:
-            return visible_messages_for(parse_messages(res.json()), current_uid)
+            data = res.json()
         except Exception:
             return None
+        return data if isinstance(data, dict) and "text" not in data else {}
 
     async def discover_notify_peers():
         try:
@@ -1436,7 +1444,7 @@ def main(page: ft.Page):
                 await _refresh_notify_sidebar()
             except Exception as ex:
                 log.debug("auto request_permissions: %s", ex)
-        known = notify_state["known"]
+        cursors = notify_state.setdefault("cursors", {})
         peers = set(notify_state.get("peers") or ())
         last_peers_refresh = 0.0
         while (
@@ -1452,9 +1460,9 @@ def main(page: ft.Page):
                     discovered = await discover_notify_peers()
                     if discovered is not None:
                         peers = set(discovered)
-                        for chat_id in list(known.keys()):
+                        for chat_id in list(cursors.keys()):
                             if chat_id != "global" and chat_id not in peers:
-                                known.pop(chat_id, None)
+                                cursors.pop(chat_id, None)
                 if active_chat_id and active_chat_id != "global":
                     peers.add(active_chat_id)
                 notify_state["peers"] = set(peers)
@@ -1473,10 +1481,32 @@ def main(page: ft.Page):
                         or is_maintenance
                     ):
                         break
-                    messages = await fetch_notify_messages(chat_id)
-                    if messages is None:
+                    if chat_id not in cursors:
+                        _initial = await fetch_notify_page(chat_id, initial=True)
+                        if _initial is None:
+                            continue
+                        cursors[chat_id] = newest_message_key(_initial) or ""
                         continue
-                    fresh = new_incoming_messages(known, chat_id, messages, current_uid)
+                    _cursor = cursors.get(chat_id) or ""
+                    fresh = []
+                    _pages = 0
+                    while True:
+                        _page_data = await fetch_notify_page(chat_id, _cursor)
+                        if _page_data is None:
+                            break
+                        fresh.extend(
+                            m for m in visible_messages_for(
+                                parse_messages(_page_data), current_uid,
+                            )
+                            if str(m.get("uid") or "") != str(current_uid or "")
+                        )
+                        _new_key = newest_message_key(_page_data)
+                        if _new_key and _new_key > _cursor:
+                            _cursor = _new_key
+                            cursors[chat_id] = _new_key
+                        if len(_page_data) < NOTIFY_BATCH_LIMIT or _pages >= 4:
+                            break
+                        _pages += 1
                     if not fresh or not notify_state.get("granted"):
                         continue
                     if chat_id == active_chat_id and getattr(page, "app_visible", True):
@@ -2452,6 +2482,17 @@ def main(page: ft.Page):
                             users = {}
                             reactions_map[reaction] = users
                         users[current_uid] = True
+                    _sync_raw = chat_sync.get("raw")
+                    if (
+                        chat_sync.get("chat_id") == active_chat_id
+                        and isinstance(_sync_raw, dict)
+                        and isinstance(data, dict)
+                    ):
+                        _sync_msg = _sync_raw.get(message_id)
+                        if isinstance(_sync_msg, dict):
+                            _sync_msg["reactions"] = json.loads(
+                                json.dumps(data.get("reactions") or {})
+                            )
                     poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось изменить реакцию")
@@ -2474,6 +2515,9 @@ def main(page: ft.Page):
                     page.snack_bar.open = True
                     page.update()
                     return
+                _sync_raw = chat_sync.get("raw")
+                if chat_sync.get("chat_id") == chat_id and isinstance(_sync_raw, dict):
+                    _sync_raw.pop(message_id, None)
                 poll_wakeup.set()
 
             async def delete_message_for_self(message_id):
@@ -2492,6 +2536,15 @@ def main(page: ft.Page):
                     page.snack_bar.open = True
                     page.update()
                     return
+                _sync_raw = chat_sync.get("raw")
+                if chat_sync.get("chat_id") == chat_id and isinstance(_sync_raw, dict):
+                    _sync_msg = _sync_raw.get(message_id)
+                    if isinstance(_sync_msg, dict):
+                        _deleted = _sync_msg.get("deleted_for")
+                        if not isinstance(_deleted, dict):
+                            _deleted = {}
+                        _deleted[current_uid] = True
+                        _sync_msg["deleted_for"] = _deleted
                 poll_wakeup.set()
 
             def create_bubble(data, users_map=None, online_map=None):
@@ -2877,6 +2930,7 @@ def main(page: ft.Page):
 
             notify_state["refresh_sidebar"] = load_chats_sidebar
             poll_wakeup = asyncio.Event()
+            chat_sync = {"chat_id": None, "raw": None}
             POLL_INTERVAL = 0.5  # быстрый опрос активного чата, секунд
 
             async def switch_chat(chat_id, title):
@@ -2884,6 +2938,8 @@ def main(page: ft.Page):
                 poll_generation += 1
                 generation = poll_generation
                 active_chat_id = chat_id
+                chat_sync["chat_id"] = chat_id
+                chat_sync["raw"] = None
                 active_chat_title.value = title
                 reply_target = None
                 reply_text.value = ""
@@ -2915,6 +2971,9 @@ def main(page: ft.Page):
                 rendered_layout_sig = None
                 rendered_ids: list[str] = []
                 rendered_sigs: list[tuple] = []
+                messages_initialized = False
+                loaded_raw: dict[str, dict] = {}
+                last_message_key = ""
 
                 async def _fetch_optional(url):
                     try:
@@ -2953,7 +3012,13 @@ def main(page: ft.Page):
                             last_users_refresh = now
                         if need_presence:
                             last_presence_refresh = now
-                        requests = [asyncio.to_thread(get_req, f"{db_path}.json")]
+                        if not messages_initialized:
+                            _msg_url = messages_tail_url(db_path, CHAT_INITIAL_MESSAGES_LIMIT)
+                        else:
+                            _msg_url = messages_after_url(
+                                db_path, last_message_key, CHAT_INCREMENTAL_MESSAGES_LIMIT,
+                            )
+                        requests = [asyncio.to_thread(get_req, _msg_url)]
                         if need_users:
                             requests.append(_fetch_optional(f"{DB_URL}/users.json"))
                         if need_presence:
@@ -2976,13 +3041,55 @@ def main(page: ft.Page):
                                     last_session_check = time.monotonic() - 25
                                 else:
                                     active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
-                        data = res.json() if res.status_code == 200 else None
+                        if res.status_code == 200:
+                            try:
+                                data = res.json()
+                            except Exception:
+                                data = None
+                            if not messages_initialized:
+                                loaded_raw = {}
+                                merge_message_records(loaded_raw, data)
+                                last_message_key = newest_message_key(data) or ""
+                                messages_initialized = True
+                                chat_sync["chat_id"] = chat_id
+                                chat_sync["raw"] = loaded_raw
+                            else:
+                                _got = merge_message_records(loaded_raw, data)
+                                _new_key = newest_message_key(data)
+                                if _new_key and _new_key > last_message_key:
+                                    last_message_key = _new_key
+                                _pages = 0
+                                while _got >= CHAT_INCREMENTAL_MESSAGES_LIMIT and _pages < 10:
+                                    _pages += 1
+                                    try:
+                                        _more_res = await asyncio.to_thread(
+                                            get_req,
+                                            messages_after_url(
+                                                db_path, last_message_key,
+                                                CHAT_INCREMENTAL_MESSAGES_LIMIT,
+                                            ),
+                                        )
+                                    except Exception as ex:
+                                        log.debug("poll_messages: more page: %s", ex)
+                                        break
+                                    if _more_res.status_code != 200:
+                                        break
+                                    try:
+                                        _more_data = _more_res.json()
+                                    except Exception:
+                                        break
+                                    _got = merge_message_records(loaded_raw, _more_data)
+                                    _new_key = newest_message_key(_more_data)
+                                    if _new_key and _new_key > last_message_key:
+                                        last_message_key = _new_key
+                                    if _got < CHAT_INCREMENTAL_MESSAGES_LIMIT:
+                                        break
                         _now_ms = utc_now_ms()
                         online_map = {
                             uid: is_presence_online(raw, now_ms=_now_ms)
                             for uid, raw in presence_map.items()
                         } if isinstance(presence_map, dict) else {}
-                        valid_msgs = visible_messages_for(parse_messages(data), current_uid)
+                        valid_msgs = visible_messages_for(parse_messages(loaded_raw), current_uid)
                         messages_sig = tuple(
                             (
                                 m.get('_id'), m.get('uid'), m.get('user'),
@@ -3638,6 +3745,9 @@ def main(page: ft.Page):
                 try:
                     await asyncio.to_thread(delete_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json")
                     chat_list.controls.clear()
+                    _sync_raw = chat_sync.get("raw")
+                    if chat_sync.get("chat_id") == chat_id and isinstance(_sync_raw, dict):
+                        _sync_raw.clear()
                 except Exception:
                     log.exception("Не удалось очистить историю")
                     page.snack_bar = snack(("Не удалось очистить историю. Проверьте интернет.")); page.snack_bar.open = True
