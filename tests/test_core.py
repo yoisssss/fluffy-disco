@@ -936,19 +936,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_7():
+def test_current_release_version_is_beta_0_6_8():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.7"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.7"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.7"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.8"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.8"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.8"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.7 -> 0.6.7" in ios_workflow
+    assert "beta-0.6.8 -> 0.6.8" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.7" in ios_docs
-    assert "`beta-0.6.7` → `0.6.7`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.8" in ios_docs
+    assert "`beta-0.6.8` → `0.6.8`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -1099,7 +1099,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.7",
+        "beta-0.6.8",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1160,8 +1160,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.7"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.7.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.8"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.8.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1180,7 +1180,8 @@ def test_windows_client_uses_portable_exe_for_updates():
         'if "--self-test" in sys.argv:',
     ):
         assert snippet in text, snippet
-    assert "установщик" not in text.lower()
+    for forbidden in ("windows_installer", "inno setup", "aiva_setup", "windows installer"):
+        assert forbidden not in text.lower(), forbidden
 
 
 def test_update_completion_dialog_is_simple_and_waits_for_install_button():
@@ -1204,6 +1205,61 @@ def test_update_completion_dialog_is_simple_and_waits_for_install_button():
     assert "Обновление загружено" in docs
     assert "«Отмена» /" in docs
     assert "Установить" in docs
+
+
+def test_android_update_keeps_apk_and_requests_install_packages_permission():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "src" / "main.py").read_text(encoding="utf-8")
+    for snippet in (
+        "async def _ensure_install_packages_permission():",
+        "perm = ftph.Permission.REQUEST_INSTALL_PACKAGES",
+        "status = await permission_handler.get_status(perm)",
+        "status = await permission_handler.request(perm)",
+        "return status == ftph.PermissionStatus.GRANTED",
+        "if not await _ensure_install_packages_permission():",
+        "_show_install_permission_needed()",
+        '"Разрешите установку"',
+        'primary_button("Открыть настройки", p, on_click=open_settings)',
+        "apk_installer.on_debug = _on_apk_install_debug",
+        "apk_installer.on_success = _on_apk_install_success",
+        "apk_installer.on_error = _on_apk_install_error",
+        "def _on_apk_install_error(e):",
+        '_show_install_error()',
+        '"Не удалось установить обновление"',
+        'primary_button("Повторить", p, on_click=retry)',
+        "async def _open_e(e):",
+        "await _start_apk_install()",
+        "def _cleanup_download_dir():",
+        "_cleanup_download_dir()",
+        "page.run_task(_start_apk_install)",
+        "def _event_message(e):",
+        'e.get("message")',
+    ):
+        assert snippet in text, snippet
+    # Диалог «Обновление загружено» показывается уже после сохранения APK:
+    # временная папка не должна удаляться в finally до нажатия «Установить».
+    done_idx = text.index('"Обновление загружено"')
+    keep_idx = text.rindex("_keep_dir = True", 0, done_idx)
+    assert keep_idx < done_idx
+    cleanup_helper = text[text.index("def _cleanup_download_dir():"):text.index("def _event_message(e):")]
+    assert "_keep_dir = False" in cleanup_helper
+    assert "shutil.rmtree(_dl_dir, ignore_errors=True)" in cleanup_helper
+    error_handler = text[text.index("def _on_apk_install_error(e):"):text.index("_install_in_progress = False")]
+    assert "_show_install_error()" in error_handler
+    start = text.index("async def _start_apk_install():")
+    ensure_idx = text.index("await _ensure_install_packages_permission()", start)
+    install_idx = text.index("apk_installer.install()", start)
+    assert ensure_idx < install_idx
+    assert text.count('ghost_button("Отмена", p, on_click=cancel)') >= 2
+    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
+    for snippet in (
+        "«Разрешите установку»",
+        "«Открыть настройки»",
+        "«Не удалось установить обновление»",
+        "«Повторить»",
+        "REQUEST_INSTALL_PACKAGES",
+    ):
+        assert snippet in docs, snippet
 
 
 def test_login_screen_actions_fit_narrow_mobile_width():

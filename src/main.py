@@ -177,7 +177,7 @@ async def _read_web_blob_bytes(blob_url):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.7"
+APP_VERSION = "beta-0.6.8"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -1349,35 +1349,153 @@ def main(page: ft.Page):
                 return
             _close_download_view()
             page.update()
+            # Файл должен оставаться на диске, пока открыт диалог «Обновление загружено».
+            # Иначе finally удалит временную папку сразу после показа диалога, и кнопка
+            # «Установить»/«Запустить» не найдёт скачанный файл.
+            _keep_dir = True
+
+            def _cleanup_download_dir():
+                nonlocal _keep_dir
+                _keep_dir = False
+                if _dl_dir:
+                    shutil.rmtree(_dl_dir, ignore_errors=True)
+
+            def _event_message(e):
+                data = e.get("message") if isinstance(e, dict) else getattr(e, "data", None)
+                if isinstance(data, dict):
+                    data = data.get("message")
+                return str(data or "")
+
+            async def _ensure_install_packages_permission():
+                if is_windows() or page.web or permission_handler is None or ftph is None:
+                    return True
+                perm = ftph.Permission.REQUEST_INSTALL_PACKAGES
+                try:
+                    status = await permission_handler.get_status(perm)
+                    if status != ftph.PermissionStatus.GRANTED:
+                        status = await permission_handler.request(perm)
+                    return status == ftph.PermissionStatus.GRANTED
+                except Exception as ex:
+                    log.warning("REQUEST_INSTALL_PACKAGES: %s", ex)
+                    return True
+
+            def _show_install_permission_needed():
+                def open_settings(e):
+                    perm_dlg.open = False
+                    page.update()
+                    page.run_task(_start_apk_install)
+                def cancel(e):
+                    perm_dlg.open = False
+                    page.update()
+                    _cleanup_download_dir()
+                perm_dlg = cosmic_dialog(
+                    "Разрешите установку",
+                    body_text(
+                        "Чтобы установить обновление, разрешите Aiva установку неизвестных "
+                        "приложений: откройте настройки, включите «Разрешить из этого "
+                        "источника» и вернитесь в приложение.",
+                        p,
+                        size=14,
+                    ),
+                    p,
+                    actions=[
+                        ghost_button("Отмена", p, on_click=cancel),
+                        primary_button("Открыть настройки", p, on_click=open_settings),
+                    ],
+                )
+                page.overlay.append(perm_dlg)
+                perm_dlg.open = True
+                page.update()
+
+            def _show_install_error(reason=""):
+                def retry(e):
+                    err_dlg.open = False
+                    page.update()
+                    page.run_task(_start_apk_install)
+                def cancel(e):
+                    err_dlg.open = False
+                    page.update()
+                    _cleanup_download_dir()
+                err_dlg = cosmic_dialog(
+                    "Не удалось установить обновление",
+                    body_text(
+                        reason
+                        or "Системный установщик Android не открылся. Попробуйте ещё раз "
+                        "или перезапустите приложение.",
+                        p,
+                        size=14,
+                    ),
+                    p,
+                    actions=[
+                        ghost_button("Отмена", p, on_click=cancel),
+                        primary_button("Повторить", p, on_click=retry),
+                    ],
+                )
+                page.overlay.append(err_dlg)
+                err_dlg.open = True
+                page.update()
+
+            def _on_apk_install_debug(e):
+                message = _event_message(e)
+                if message:
+                    log.debug("apk_installer: %s", message)
+
+            def _on_apk_install_success(e):
+                log.info("apk_installer: %s", _event_message(e) or "success")
+
+            def _on_apk_install_error(e):
+                message = _event_message(e)
+                log.warning("apk_installer error: %s", message)
+                _show_install_error()
+
+            _install_in_progress = False
+
+            async def _start_apk_install():
+                nonlocal _install_in_progress
+                if _install_in_progress:
+                    return
+                if apk_installer is None:
+                    _show_install_error("Установщик APK недоступен в этой сборке. Перезапустите приложение.")
+                    return
+                _install_in_progress = True
+                try:
+                    if not await _ensure_install_packages_permission():
+                        _show_install_permission_needed()
+                        return
+                    try:
+                        apk_installer.on_debug = _on_apk_install_debug
+                        apk_installer.on_success = _on_apk_install_success
+                        apk_installer.on_error = _on_apk_install_error
+                        apk_installer.path = _dl_path
+                        apk_installer.install()
+                    except Exception as ex:
+                        log.warning("apk_installer.install: %s", ex)
+                        _show_install_error()
+                finally:
+                    _install_in_progress = False
 
             def _open_update():
                 nonlocal _keep_dir
-                if is_win:
-                    try:
-                        os.startfile(_dl_path)
-                        _keep_dir = True
-                        return True
-                    except Exception:
-                        return False
-                if apk_installer is None:
-                    return False
                 try:
-                    apk_installer.path = _dl_path
-                    apk_installer.install()
+                    os.startfile(_dl_path)
                     _keep_dir = True
                     return True
                 except Exception:
                     return False
-            def _open_e(e):
+            async def _open_e(e):
                 done_dlg.open = False
                 page.update()
-                if not _open_update():
-                    page.snack_bar = snack(f"Не удалось открыть файл обновления. Файл: {_dl_path}")
-                    page.snack_bar.open = True
-                    page.update()
+                if is_win:
+                    if not _open_update():
+                        page.snack_bar = snack(f"Не удалось открыть файл обновления. Файл: {_dl_path}")
+                        page.snack_bar.open = True
+                        page.update()
+                    return
+                await _start_apk_install()
             def _close_e(e):
                 done_dlg.open = False
                 page.update()
+                _cleanup_download_dir()
             done_question = "Запустить?" if is_win else "Установить?"
             done_btn = "Запустить" if is_win else "Установить"
             done_dlg = cosmic_dialog(
