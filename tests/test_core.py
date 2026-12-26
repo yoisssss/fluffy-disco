@@ -15,11 +15,15 @@ from aiva_core import (  # noqa: E402
     ADMIN_KEY_PBKDF2_ITERATIONS,
     ADMIN_KEY_SALT_BYTES,
     ADMIN_SESSION_TTL_MS,
+    CIRCLE_DEFAULT_DURATION_MS,
+    CIRCLE_TEXT_FALLBACK,
     FILE_MAX_BYTES,
     FILE_MAX_DATA_URL_CHARS,
     FILE_TEXT_FALLBACK,
     IMAGE_MAX_DATA_URL_CHARS,
     IMAGE_TEXT_FALLBACK,
+    MEDIA_DURATION_MAX_MS,
+    MEDIA_DURATION_MIN_MS,
     PRESENCE_TTL_MS,
     REACTION_EMOJIS,
     STICKERS,
@@ -27,12 +31,18 @@ from aiva_core import (  # noqa: E402
     MIN_PASSWORD_LENGTH,
     VIDEO_MAX_BYTES,
     VIDEO_TEXT_FALLBACK,
+    VOICE_MAX_BYTES,
+    VOICE_TEXT_FALLBACK,
     UpdateDownloadError,
     admin_session_payload,
+    circle_download_data,
+    circle_playback_cache_name,
     cleanup_update_leftovers,
+    decode_circle_data_url,
     decode_file_data_url,
     decode_image_data_url,
     decode_video_data_url,
+    decode_voice_data_url,
     derive_admin_key_hash,
     dm_chat_key,
     download_parallel_ranges,
@@ -44,9 +54,12 @@ from aiva_core import (  # noqa: E402
     format_download_eta_short,
     format_duration_short,
     format_file_size,
+    format_media_duration,
     format_message_time,
+    guess_circle_mime,
     guess_file_mime,
     guess_video_mime,
+    guess_voice_mime,
     image_download_data,
     image_download_filename,
     is_db_url,
@@ -58,10 +71,12 @@ from aiva_core import (  # noqa: E402
     is_verify_request_approved,
     is_version_stale,
     make_admin_key_salt,
+    make_circle_payload,
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
     make_video_payload,
+    make_voice_payload,
     message_deleted_for_path,
     message_reaction_path,
     message_text_for_send,
@@ -71,15 +86,18 @@ from aiva_core import (  # noqa: E402
     messages_path,
     messages_tail_url,
     newest_message_key,
+    normalize_circle_payload,
     normalize_deleted_for,
     normalize_email,
     normalize_file_payload,
     normalize_image_data_url,
+    normalize_media_duration_ms,
     normalize_reactions,
     normalize_reply,
     normalize_sha256,
     normalize_sticker_id,
     normalize_video_payload,
+    normalize_voice_payload,
     new_incoming_messages,
     notification_text,
     other_uid,
@@ -107,6 +125,9 @@ from aiva_core import (  # noqa: E402
     video_download_filename,
     video_playback_cache_name,
     visible_messages_for,
+    voice_download_data,
+    voice_download_filename,
+    voice_playback_cache_name,
     with_auth_param,
 )
 
@@ -915,19 +936,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_6():
+def test_current_release_version_is_beta_0_6_7():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.6"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.6"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.6"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.7"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.7"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.7"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.6 -> 0.6.6" in ios_workflow
+    assert "beta-0.6.7 -> 0.6.7" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.6" in ios_docs
-    assert "`beta-0.6.6` → `0.6.6`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.7" in ios_docs
+    assert "`beta-0.6.7` → `0.6.7`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -1054,7 +1075,7 @@ def test_windows_portable_build_and_release_workflow():
     workflow = (root / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
     for snippet in (
         "runs-on: windows-latest",
-        'python -m pip install "flet[all]" pyinstaller flet-notifications flet-video==1.1.4',
+        'python -m pip install "flet[all]" pyinstaller flet-notifications flet-video==1.1.4 flet-audio==1.1.4 flet-audio-recorder==1.1.4 flet-camera==1.1.4 flet-permission-handler==1.1.4',
         "python tools/package_windows.py --out-dir build/windows-portable",
         "build/windows-portable/aiva-windows.exe",
         "--self-test",
@@ -1078,7 +1099,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.6",
+        "beta-0.6.7",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1139,8 +1160,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.6"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.6.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.7"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.7.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1841,3 +1862,259 @@ def test_workflows_compute_and_publish_release_sha256_without_clobber():
     assert "aiva-ios.ipa.sha256" in ios
     assert "rm -f release.jks" in android
     assert "if: always()" in android
+
+
+def test_media_duration_helpers():
+    assert format_media_duration(0) == "0:00"
+    assert format_media_duration(999) == "0:00"
+    assert format_media_duration(1000) == "0:01"
+    assert format_media_duration(59_999) == "0:59"
+    assert format_media_duration(60_000) == "1:00"
+    assert format_media_duration("bad") == "0:00"
+    assert format_media_duration(-5) == "0:00"
+    assert format_media_duration(True) == "0:00"
+    assert MEDIA_DURATION_MIN_MS == 1
+    assert MEDIA_DURATION_MAX_MS == 60_000
+    assert normalize_media_duration_ms(1) == 1
+    assert normalize_media_duration_ms(60_000) == 60_000
+    assert normalize_media_duration_ms(0) is None
+    assert normalize_media_duration_ms(60_001) is None
+    assert normalize_media_duration_ms(1500.5) is None
+    assert normalize_media_duration_ms(1500.0) == 1500
+    assert normalize_media_duration_ms(True) is None
+    assert normalize_media_duration_ms("1000") is None
+
+
+def test_voice_helpers_round_trip_and_names():
+    raw = b"voice-bytes" * 4
+    payload = make_voice_payload(raw, "note.m4a", "audio/mp4", 2500)
+    assert payload["name"] == "note.m4a"
+    assert payload["type"] == "audio/mp4"
+    assert payload["size"] == len(raw)
+    assert payload["duration"] == 2500
+    assert payload["data"].startswith("data:audio/mp4;base64,")
+    assert normalize_voice_payload(payload) == payload
+    assert decode_voice_data_url(payload["data"]) == (raw, "audio/mp4")
+    assert voice_download_data(payload, "m1") == (raw, "note.m4a")
+    assert voice_download_filename("", "msg/1") == "aiva_voice_msg_1.m4a"
+    assert voice_download_filename("", "") == "aiva_voice.m4a"
+    assert guess_voice_mime("note.m4a") == "audio/mp4"
+    assert guess_voice_mime("note.ogg") == "audio/ogg"
+    assert guess_voice_mime("note.bin", "audio/opus") == "audio/opus"
+    assert guess_voice_mime("note.bin") == "audio/mp4"
+    web_payload = make_voice_payload(b"opus-bytes", "aiva_voice.webm", "audio/webm", 1200)
+    assert web_payload["type"] == "audio/webm"
+    name = voice_playback_cache_name(payload)
+    assert name == voice_playback_cache_name(payload)
+    assert name.endswith(".m4a")
+    assert voice_playback_cache_name(web_payload).endswith(".webm")
+    assert voice_playback_cache_name({"name": "broken"}) is None
+    assert voice_playback_cache_name({**payload, "size": len(raw) + 1}) is None
+
+
+def test_voice_helpers_reject_invalid_payloads():
+    with pytest.raises(ValueError):
+        make_voice_payload(b"", "note.m4a", "audio/mp4", 1000)
+    with pytest.raises(ValueError):
+        make_voice_payload("not bytes", "note.m4a", "audio/mp4", 1000)
+    with pytest.raises(ValueError):
+        make_voice_payload(b"x" * (VOICE_MAX_BYTES + 1), "note.m4a", "audio/mp4", 1000)
+    with pytest.raises(ValueError):
+        make_voice_payload(b"abc", "note.m4a", "audio/mp4", 0)
+    with pytest.raises(ValueError):
+        make_voice_payload(b"abc", "note.m4a", "audio/mp4", MEDIA_DURATION_MAX_MS + 1)
+
+    raw = b"voice-bytes"
+    good = make_voice_payload(raw, "note.m4a", "audio/mp4", 1500)
+    assert normalize_voice_payload({**good, "size": len(raw) + 1}) is None
+    assert normalize_voice_payload({**good, "type": "video/mp4"}) is None
+    assert normalize_voice_payload({**good, "type": "image/png"}) is None
+    assert normalize_voice_payload({**good, "data": good["data"].replace("audio/mp4", "audio/ogg")}) is None
+    assert normalize_voice_payload({**good, "duration": 0}) is None
+    assert normalize_voice_payload({**good, "duration": 60001}) is None
+    assert normalize_voice_payload({**good, "duration": True}) is None
+    assert normalize_voice_payload({**good, "duration": "1500"}) is None
+    assert normalize_voice_payload({**good, "name": ""}) is None
+    assert normalize_voice_payload([good]) is None
+    assert decode_voice_data_url("data:audio/mp4;base64,@@@") is None
+    assert decode_voice_data_url(good["data"] + "A") is None
+    assert decode_voice_data_url("data:audio/x-ms-wma;base64," + base64.b64encode(raw).decode()) is None
+    assert voice_download_data({"name": "broken"}, "m") is None
+
+
+def test_circle_helpers_round_trip_and_reject_invalid():
+    raw = b"\x00\x00\x00\x18ftypmp42" + b"c" * 64
+    payload = make_circle_payload(raw, "circle.mp4", "video/mp4", 4200)
+    assert payload["name"] == "circle.mp4"
+    assert payload["type"] == "video/mp4"
+    assert payload["size"] == len(raw)
+    assert payload["duration"] == 4200
+    assert payload["data"].startswith("data:video/mp4;base64,")
+    assert normalize_circle_payload(payload) == payload
+    assert decode_circle_data_url(payload["data"]) == (raw, "video/mp4")
+    assert circle_download_data(payload, "m2") == (raw, "circle.mp4")
+    assert guess_circle_mime("circle.webm") == "video/webm"
+    assert CIRCLE_DEFAULT_DURATION_MS == MEDIA_DURATION_MAX_MS
+    name = circle_playback_cache_name(payload)
+    assert name == circle_playback_cache_name(payload)
+    assert name.endswith(".mp4")
+    assert circle_playback_cache_name({"name": "broken"}) is None
+
+    with pytest.raises(ValueError):
+        make_circle_payload(b"", "circle.mp4", "video/mp4", 1000)
+    with pytest.raises(ValueError):
+        make_circle_payload(b"x" * (VOICE_MAX_BYTES + 1), "circle.mp4", "video/mp4", 1000)
+    with pytest.raises(ValueError):
+        make_circle_payload(b"abc", "circle.mp4", "video/mp4", 0)
+    assert normalize_circle_payload({**payload, "duration": 0}) is None
+    assert normalize_circle_payload({**payload, "duration": 60001}) is None
+    assert normalize_circle_payload({**payload, "type": "audio/mp4", "data": "data:audio/mp4;base64,AAAA"}) is None
+    assert circle_download_data({"name": "broken"}, "m") is None
+
+
+def test_message_text_for_send_with_voice_and_circle():
+    voice_payload = make_voice_payload(b"abc", "note.m4a", "audio/mp4", 1000)
+    circle_payload = make_circle_payload(b"abc", "circle.mp4", "video/mp4", 1000)
+    assert VOICE_TEXT_FALLBACK == "Голосовое сообщение"
+    assert CIRCLE_TEXT_FALLBACK == "Видеосообщение"
+    assert message_text_for_send("", voice=voice_payload) == "Голосовое сообщение"
+    assert message_text_for_send("", circle=circle_payload) == "Видеосообщение"
+    assert message_text_for_send("  Подпись  ", voice=voice_payload) == "Подпись"
+    assert message_text_for_send("", voice={"name": "x"}) == ""
+    assert message_text_for_send("", circle={"name": "x"}) == ""
+    assert message_text_for_send("") == ""
+
+
+def test_database_rules_validate_voice_and_circle_fields():
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    for node in (rules["messages"]["$msgId"], rules["dms"]["$chatKey"]["messages"]["$msgId"]):
+        voice_rule = node["voice"][".validate"]
+        assert "duration" in voice_rule and "hasChildren(['name', 'size', 'type', 'data', 'duration'])" in voice_rule
+        assert "60000" in voice_rule and "2000000" in voice_rule and "2800000" in voice_rule
+        assert r"audio\/" in voice_rule and "base64" in voice_rule
+        circle_rule = node["circle"][".validate"]
+        assert "duration" in circle_rule and "hasChildren(['name', 'size', 'type', 'data', 'duration'])" in circle_rule
+        assert "60000" in circle_rule and "2000000" in circle_rule and "2800000" in circle_rule
+        assert r"video\/" in circle_rule and "base64" in circle_rule
+        mutual = node[".validate"]
+        for media in ("image", "sticker", "file", "video", "voice", "circle"):
+            assert f"newData.child('{media}').exists()" in mutual
+        assert "!newData.child('voice').exists() || !newData.child('circle').exists()" in mutual
+
+
+def test_voice_and_circle_dependencies_declared_everywhere():
+    root = Path(__file__).resolve().parents[1]
+    pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
+    deps = (
+        "flet-audio==1.1.4",
+        "flet-audio-recorder==1.1.4",
+        "flet-camera==1.1.4",
+        "flet-permission-handler==1.1.4",
+    )
+    for dep in deps:
+        assert f'"{dep}"' in pyproject
+        for workflow_name in ("build.yml", "build-ios.yml", "build-windows.yml", "deploy-web.yml"):
+            workflow = (root / ".github" / "workflows" / workflow_name).read_text(encoding="utf-8")
+            assert dep in workflow, (workflow_name, dep)
+    assert '"android.permission.RECORD_AUDIO" = true' in pyproject
+    assert '"android.permission.CAMERA" = true' in pyproject
+    assert "NSMicrophoneUsageDescription" in pyproject
+    assert "NSCameraUsageDescription" in pyproject
+
+
+def test_main_clients_render_voice_and_circle_messages_and_recorders():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        for snippet in (
+            "import flet_audio as fta",
+            "import flet_audio_recorder as ftar",
+            "import flet_camera as ftc",
+            "import flet_permission_handler as ftph",
+            "normalize_voice_payload(",
+            "normalize_circle_payload(",
+            "voice_download_data(",
+            "circle_download_data(",
+            "voice_playback",
+            "voice_ui",
+            "fta.Audio(",
+            "release_mode=fta.ReleaseMode.STOP",
+            "on_position_change=",
+            "on_duration_change=",
+            "await audio.play(position=0)",
+            "await audio.pause()",
+            "await audio.resume()",
+            "await stop_all_voice_playback()",
+            "ftar.AudioRecorder()",
+            "AudioRecorderConfiguration(encoder=encoder)",
+            "encoder = ftar.AudioEncoder.OPUS if page.web else ftar.AudioEncoder.AACLC",
+            "output_path=None if page.web else temp_path",
+            "await audio_recorder.start_recording(",
+            "await audio_recorder.stop_recording()",
+            "await audio_recorder.cancel_recording()",
+            "async def _read_web_blob_bytes",
+            "response = await js.fetch(blob_url)",
+            "bytes(js.Uint8Array.new(buffer).to_py())",
+            "raw_bytes = await _read_web_blob_bytes(result)",
+            "ftc.Camera(",
+            "getattr(page, \"platform\", None) in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)",
+            "await camera.get_available_cameras()",
+            "ftc.ResolutionPreset.MEDIUM",
+            "enable_audio=True",
+            "await camera.prepare_for_video_recording()",
+            "await camera.start_video_recording()",
+            "await camera.stop_video_recording()",
+            "ftc.detect_video_extension(raw)",
+            "permission_handler.request(perm)",
+            "permission_handler.get_status(perm)",
+            "ftph.Permission.CAMERA if kind == \"camera\" else ftph.Permission.MICROPHONE",
+            "ftph.PermissionStatus.GRANTED",
+            "ft.PagePlatform.ANDROID, ft.PagePlatform.IOS",
+            "ft.Icons.MIC",
+            "ft.Icons.FIBER_MANUAL_RECORD",
+            "ft.Icons.PLAY_ARROW",
+            "ft.Icons.PAUSE",
+            "ft.Icons.GRAPHIC_EQ",
+            'tooltip="Голосовое сообщение"',
+            'tooltip="Видеосообщение (кружок)"',
+            'tooltip="Скачать голосовое"',
+            'tooltip="Скачать кружок"',
+            'data["voice"] = dict(voice_to_send)',
+            'data["circle"] = dict(circle_to_send)',
+            "pending_voice",
+            "pending_circle",
+            "voice_preview",
+            "circle_preview",
+            "VOICE_TEXT_FALLBACK",
+            "CIRCLE_TEXT_FALLBACK",
+            "file_type=ft.FilePickerFileType.AUDIO",
+            "playlist_mode=ftv.PlaylistMode.LOOP",
+            "display_seek_bar=False",
+            "autoplay=True",
+            "muted=True",
+            "border_radius=size // 2",
+            "clip_behavior=ft.ClipBehavior.HARD_EDGE",
+            "save_voice",
+            "save_circle",
+        ):
+            assert snippet in text, (name, snippet)
+        assert "width=460, height=520" not in text
+
+
+def test_web_voice_recording_reads_blob_only_for_web_with_pyodide_fetch():
+    root = Path(__file__).resolve().parents[1]
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    helper_start = web.index("async def _read_web_blob_bytes(blob_url):")
+    helper_end = web.index("API_KEY = ", helper_start)
+    helper = web[helper_start:helper_end]
+    assert "import js" in helper
+    assert "await js.fetch(blob_url)" in helper
+    assert "await response.arrayBuffer()" in helper
+    assert "bytes(js.Uint8Array.new(buffer).to_py())" in helper
+    assert helper.index("async def _read_web_blob_bytes") < web.index("def main(page: ft.Page):")
+    record_idx = web.index("raw_bytes = await _read_web_blob_bytes(result)")
+    assert "if page.web:" in web[record_idx - 400:record_idx]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert "tempfile.mkstemp(prefix=\"aiva_voice_\", suffix=\".m4a\")" in native
+    assert "with open(read_path, \"rb\") as fh:" in native

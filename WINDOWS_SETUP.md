@@ -12,7 +12,7 @@ workflow `.github/workflows/build-windows.yml`, а также запускает
    `build/windows-portable/aiva-windows.exe`. Установщик Inno Setup больше не
    используется: приложение не устанавливается в систему.
 3. Проверяет PE-заголовок, размер, метаданные (`ProductName = Aiva`,
-   `ProductVersion = beta-0.6.6`) и запускает `aiva-windows.exe --self-test` —
+   `ProductVersion = beta-0.6.7`) и запускает `aiva-windows.exe --self-test` —
    распаковка и импорт зависимостей без открытия окна.
 4. Если в GitHub Secrets заданы `WINDOWS_CERTIFICATE_BASE64` и
    `WINDOWS_CERTIFICATE_PASSWORD`, шаг «Sign portable EXE (optional)» подписывает
@@ -94,14 +94,14 @@ https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.e
 
 ## Версия и обновления
 
-- Актуальная версия — `beta-0.6.6` в `pyproject.toml` и `APP_VERSION` в
+- Актуальная версия — `beta-0.6.7` в `pyproject.toml` и `APP_VERSION` в
   `src/main.py`. Для метаданных EXE она переводится в числовой вид:
-  `beta-0.6.6` → `FileVersion 0.6.6.0`, при этом `ProductVersion = beta-0.6.6`.
+  `beta-0.6.7` → `FileVersion 0.6.7.0`, при этом `ProductVersion = beta-0.6.7`.
   Буквенный компонент после цифр поддерживается как продолжение версии:
   `beta-0.2.b` → `0.2.11.0` (`a` → 10, `b` → 11 и т. д.).
-- В Firebase `/settings/version` для этой сборки выставляется `beta-0.6.6`.
+- В Firebase `/settings/version` для этой сборки выставляется `beta-0.6.7`.
   Старые Android-клиенты `beta-0.2.9` сравнивают только числовую часть и видят
-  `0.6.6 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
+  `0.6.7 > 0.2.9`, поэтому получают диалог обновления; новый `version_tuple`
   также корректно сравнивает буквенные суффиксы (`beta-0.2.b` > `beta-0.2.9`).
 - Windows-клиент при появлении более новой версии в `/settings/version`
   предлагает скачать портативный EXE `aiva-windows.exe` из последнего релиза,
