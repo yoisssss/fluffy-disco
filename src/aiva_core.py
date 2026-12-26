@@ -326,6 +326,75 @@ VIDEO_DATA_URL_RE = re.compile(
     r"^data:(?P<mime>video/(?:mp4|webm|quicktime|x-m4v|3gpp|x-matroska|x-msvideo|ogg));base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
 )
 
+# Голосовые сообщения и видеосообщения-кружки храним в RTDB так же, как видео:
+# base64 data URL с MIME, размером и длительностью (мс, до 60 секунд).
+MEDIA_DURATION_MIN_MS = 1
+MEDIA_DURATION_MAX_MS = 60_000
+
+VOICE_TEXT_FALLBACK = "Голосовое сообщение"
+VOICE_MAX_BYTES = 2_000_000
+VOICE_MAX_DATA_URL_CHARS = 2_800_000
+VOICE_MIME_TYPES = frozenset({
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/aac",
+    "audio/mpeg",
+    "audio/ogg",
+    "audio/opus",
+    "audio/webm",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/wave",
+    "audio/3gpp",
+    "audio/amr",
+    "audio/flac",
+    "audio/x-flac",
+})
+VOICE_EXTENSION_MIMES = {
+    "m4a": "audio/mp4",
+    "mp4": "audio/mp4",
+    "aac": "audio/aac",
+    "mp3": "audio/mpeg",
+    "ogg": "audio/ogg",
+    "oga": "audio/ogg",
+    "opus": "audio/opus",
+    "webm": "audio/webm",
+    "wav": "audio/wav",
+    "wave": "audio/wav",
+    "3gp": "audio/3gpp",
+    "3gpp": "audio/3gpp",
+    "amr": "audio/amr",
+    "flac": "audio/flac",
+}
+VOICE_MIME_EXTENSIONS = {
+    "audio/mp4": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/aac": "aac",
+    "audio/mpeg": "mp3",
+    "audio/ogg": "ogg",
+    "audio/opus": "opus",
+    "audio/webm": "webm",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/wave": "wav",
+    "audio/3gpp": "3gp",
+    "audio/amr": "amr",
+    "audio/flac": "flac",
+    "audio/x-flac": "flac",
+}
+VOICE_DATA_URL_RE = re.compile(
+    r"^data:(?P<mime>audio/(?:mp4|x-m4a|aac|mpeg|ogg|opus|webm|wav|x-wav|wave|3gpp|amr|flac|x-flac));base64,(?P<payload>[A-Za-z0-9+/]+={0,2})$"
+)
+
+CIRCLE_TEXT_FALLBACK = "Видеосообщение"
+CIRCLE_MAX_BYTES = 2_000_000
+CIRCLE_MAX_DATA_URL_CHARS = 2_800_000
+CIRCLE_DEFAULT_DURATION_MS = MEDIA_DURATION_MAX_MS
+CIRCLE_MIME_TYPES = VIDEO_MIME_TYPES
+CIRCLE_EXTENSION_MIMES = VIDEO_EXTENSION_MIMES
+CIRCLE_MIME_EXTENSIONS = VIDEO_MIME_EXTENSIONS
+CIRCLE_DATA_URL_RE = VIDEO_DATA_URL_RE
+
 # Встроенные стикеры: в сообщении храним только id, а картинка лежит в assets.
 STICKER_TEXT_FALLBACK = "Стикер"
 STICKERS: dict[str, dict[str, str]] = {
@@ -654,6 +723,43 @@ def estimate_download_eta(written: Any, total: Any, elapsed_seconds: Any) -> int
     return int(round(remaining))
 
 
+def format_media_duration(ms: Any) -> str:
+    """Длительность медиа в формате ``м:сс`` (для голосовых и кружков)."""
+    if isinstance(ms, bool):
+        return "0:00"
+    try:
+        value = float(ms)
+    except (TypeError, ValueError):
+        return "0:00"
+    if not math.isfinite(value) or value < 0:
+        return "0:00"
+    total_seconds = int(value // 1000)
+    minutes, seconds = divmod(total_seconds, 60)
+    return f"{minutes}:{seconds:02d}"
+
+
+def normalize_media_duration_ms(
+    raw: Any,
+    *,
+    min_ms: int = MEDIA_DURATION_MIN_MS,
+    max_ms: int = MEDIA_DURATION_MAX_MS,
+) -> int | None:
+    """Целая длительность медиа в миллисекундах в допустимых пределах."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, float):
+        if not math.isfinite(raw) or not raw.is_integer():
+            return None
+        value = int(raw)
+    else:
+        return None
+    if value < min_ms or value > max_ms:
+        return None
+    return value
+
+
 def format_duration_short(seconds: Any) -> str:
     """Короткая запись длительности: «45 с», «1 мин 5 с», «1 ч 3 мин»."""
     try:
@@ -843,6 +949,277 @@ def video_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | N
     return data, video_download_filename(payload["name"], message_id)
 
 
+def _normalize_voice_mime(raw: Any) -> str:
+    value = str(raw or "").strip().lower()
+    return value if value in VOICE_MIME_TYPES else ""
+
+
+def guess_voice_mime(name: Any, raw_mime: Any = None) -> str:
+    """MIME-тип голосового по явному значению или расширению имени."""
+    explicit = _normalize_voice_mime(raw_mime)
+    if explicit:
+        return explicit
+    text = str(name or "").strip().lower()
+    extension = text.rsplit(".", 1)[-1] if "." in text else ""
+    if extension in VOICE_EXTENSION_MIMES:
+        return VOICE_EXTENSION_MIMES[extension]
+    try:
+        guessed, _ = mimetypes.guess_type(text)
+    except Exception:
+        guessed = None
+    return _normalize_voice_mime(guessed) or "audio/mp4"
+
+
+def _parse_voice_data_url(
+    raw: Any,
+    max_chars: int = VOICE_MAX_DATA_URL_CHARS,
+) -> tuple[str, str] | None:
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or max_chars <= 0 or len(value) > max_chars:
+        return None
+    match = VOICE_DATA_URL_RE.fullmatch(value)
+    if not match:
+        return None
+    mime = match.group("mime").lower()
+    if not _normalize_voice_mime(mime):
+        return None
+    payload = match.group("payload")
+    if len(payload) % 4 == 1 or ("=" in payload and len(payload) % 4 != 0):
+        return None
+    return mime, payload
+
+
+def decode_voice_data_url(raw: Any) -> tuple[bytes, str] | None:
+    """Декодирует допустимый голосовой data URL в байты и MIME-тип."""
+    parsed = _parse_voice_data_url(raw)
+    if not parsed:
+        return None
+    mime, payload = parsed
+    payload += "=" * (-len(payload) % 4)
+    try:
+        data = base64.b64decode(payload, validate=True)
+    except Exception:
+        return None
+    if not data or len(data) > VOICE_MAX_BYTES:
+        return None
+    return data, mime
+
+
+def normalize_voice_payload(raw: Any) -> dict[str, Any] | None:
+    """Проверяет вложение ``voice`` из сообщения RTDB и возвращает его копию."""
+    if not isinstance(raw, dict):
+        return None
+    name = safe_file_name(raw.get("name"), fallback="")
+    if not name:
+        return None
+    size_raw = raw.get("size")
+    if isinstance(size_raw, bool):
+        return None
+    try:
+        size = int(size_raw)
+    except (TypeError, ValueError):
+        return None
+    if size_raw != size or size <= 0 or size > VOICE_MAX_BYTES:
+        return None
+    mime = _normalize_voice_mime(raw.get("type"))
+    if not mime:
+        return None
+    parsed = _parse_voice_data_url(raw.get("data"))
+    if not parsed:
+        return None
+    data_mime, payload = parsed
+    if data_mime != mime:
+        return None
+    decoded_size = (len(payload) * 3) // 4 - payload.count("=")
+    if decoded_size != size:
+        return None
+    duration = normalize_media_duration_ms(raw.get("duration"))
+    if duration is None:
+        return None
+    data_url = f"data:{mime};base64,{payload}"
+    if len(data_url) > VOICE_MAX_DATA_URL_CHARS:
+        return None
+    return {
+        "name": name,
+        "size": size,
+        "type": mime,
+        "data": data_url,
+        "duration": duration,
+    }
+
+
+def make_voice_payload(
+    raw: bytes,
+    name: Any = None,
+    mime: Any = None,
+    duration: Any = None,
+) -> dict[str, Any]:
+    """Готовит голосовое к отправке в RTDB: имя, размер, MIME, base64 и длительность."""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("Не удалось прочитать голосовое сообщение.")
+    raw_bytes = bytes(raw)
+    if not raw_bytes:
+        raise ValueError("Голосовое сообщение пустое.")
+    if len(raw_bytes) > VOICE_MAX_BYTES:
+        limit_mb = max(1, VOICE_MAX_BYTES // 1_000_000)
+        raise ValueError(f"Голосовое сообщение слишком большое (максимум {limit_mb} МБ).")
+    duration_ms = normalize_media_duration_ms(duration)
+    if duration_ms is None:
+        raise ValueError("Некорректная длительность голосового сообщения.")
+    safe_name = safe_file_name(name, fallback="aiva_voice.m4a")
+    voice_mime = guess_voice_mime(safe_name, mime)
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    payload = normalize_voice_payload({
+        "name": safe_name,
+        "size": len(raw_bytes),
+        "type": voice_mime,
+        "data": f"data:{voice_mime};base64,{encoded}",
+        "duration": duration_ms,
+    })
+    if payload is None:
+        raise ValueError("Не удалось подготовить голосовое сообщение к отправке.")
+    return payload
+
+
+def voice_playback_cache_name(raw: Any) -> str | None:
+    """Детерминированное имя файла для кэша голосового на устройстве."""
+    payload = normalize_voice_payload(raw)
+    if not payload:
+        return None
+    digest = hashlib.sha256(payload["data"].encode("ascii")).hexdigest()[:40]
+    extension = VOICE_MIME_EXTENSIONS.get(payload["type"], "m4a")
+    return f"{digest}.{extension}"
+
+
+def voice_download_filename(raw_name: Any, message_id: Any = "") -> str:
+    """Безопасное имя файла для скачивания голосового из сообщения."""
+    safe_name = safe_file_name(raw_name, fallback="")
+    if safe_name:
+        return safe_name
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(message_id or "").strip()).strip("_")
+    if safe_id:
+        return f"aiva_voice_{safe_id[:48]}.m4a"
+    return "aiva_voice.m4a"
+
+
+def voice_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | None:
+    """Готовит байты и имя файла для скачивания голосового из сообщения."""
+    payload = normalize_voice_payload(raw)
+    if not payload:
+        return None
+    decoded = decode_voice_data_url(payload["data"])
+    if not decoded:
+        return None
+    data, _ = decoded
+    if len(data) != payload["size"]:
+        return None
+    return data, voice_download_filename(payload["name"], message_id)
+
+
+def guess_circle_mime(name: Any, raw_mime: Any = None) -> str:
+    """MIME-тип кружка (видеосообщения) по явному значению или расширению."""
+    return guess_video_mime(name, raw_mime)
+
+
+def decode_circle_data_url(raw: Any) -> tuple[bytes, str] | None:
+    """Декодирует допустимый data URL кружка в байты и MIME-тип."""
+    return decode_video_data_url(raw)
+
+
+def normalize_circle_payload(raw: Any) -> dict[str, Any] | None:
+    """Проверяет вложение ``circle`` из сообщения RTDB и возвращает его копию."""
+    if not isinstance(raw, dict):
+        return None
+    base = normalize_video_payload({
+        "name": raw.get("name"),
+        "size": raw.get("size"),
+        "type": raw.get("type"),
+        "data": raw.get("data"),
+    })
+    if not base:
+        return None
+    duration = normalize_media_duration_ms(raw.get("duration"))
+    if duration is None:
+        return None
+    return {
+        "name": base["name"],
+        "size": base["size"],
+        "type": base["type"],
+        "data": base["data"],
+        "duration": duration,
+    }
+
+
+def make_circle_payload(
+    raw: bytes,
+    name: Any = None,
+    mime: Any = None,
+    duration: Any = None,
+) -> dict[str, Any]:
+    """Готовит кружок к отправке в RTDB: имя, размер, MIME, base64 и длительность."""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        raise ValueError("Не удалось прочитать видео.")
+    raw_bytes = bytes(raw)
+    if not raw_bytes:
+        raise ValueError("Видео пустое.")
+    if len(raw_bytes) > CIRCLE_MAX_BYTES:
+        limit_mb = max(1, CIRCLE_MAX_BYTES // 1_000_000)
+        raise ValueError(f"Видео слишком большое (максимум {limit_mb} МБ).")
+    duration_ms = normalize_media_duration_ms(duration)
+    if duration_ms is None:
+        raise ValueError("Некорректная длительность видеосообщения.")
+    safe_name = safe_file_name(name, fallback="aiva_circle.mp4")
+    circle_mime = guess_video_mime(safe_name, mime)
+    encoded = base64.b64encode(raw_bytes).decode("ascii")
+    payload = normalize_circle_payload({
+        "name": safe_name,
+        "size": len(raw_bytes),
+        "type": circle_mime,
+        "data": f"data:{circle_mime};base64,{encoded}",
+        "duration": duration_ms,
+    })
+    if payload is None:
+        raise ValueError("Не удалось подготовить видеосообщение к отправке.")
+    return payload
+
+
+def circle_playback_cache_name(raw: Any) -> str | None:
+    """Детерминированное имя файла для кэша кружка на устройстве."""
+    payload = normalize_circle_payload(raw)
+    if not payload:
+        return None
+    digest = hashlib.sha256(payload["data"].encode("ascii")).hexdigest()[:40]
+    extension = CIRCLE_MIME_EXTENSIONS.get(payload["type"], "mp4")
+    return f"{digest}.{extension}"
+
+
+def circle_download_filename(raw_name: Any, message_id: Any = "") -> str:
+    """Безопасное имя файла для скачивания кружка из сообщения."""
+    safe_name = safe_file_name(raw_name, fallback="")
+    if safe_name:
+        return safe_name
+    safe_id = re.sub(r"[^A-Za-z0-9_-]+", "_", str(message_id or "").strip()).strip("_")
+    if safe_id:
+        return f"aiva_circle_{safe_id[:48]}.mp4"
+    return "aiva_circle.mp4"
+
+
+def circle_download_data(raw: Any, message_id: Any = "") -> tuple[bytes, str] | None:
+    """Готовит байты и имя файла для скачивания кружка из сообщения."""
+    payload = normalize_circle_payload(raw)
+    if not payload:
+        return None
+    decoded = decode_circle_data_url(payload["data"])
+    if not decoded:
+        return None
+    data, _ = decoded
+    if len(data) != payload["size"]:
+        return None
+    return data, circle_download_filename(payload["name"], message_id)
+
+
 def make_image_data_url(
     raw: bytes,
     *,
@@ -957,8 +1334,10 @@ def message_text_for_send(
     sticker: Any = None,
     file: Any = None,
     video: Any = None,
+    voice: Any = None,
+    circle: Any = None,
 ) -> str:
-    """Текст сообщения: подпись пользователя, «Фото», «Стикер», «Видео» или «Файл»."""
+    """Текст сообщения: подпись пользователя, «Фото», «Стикер», «Видео», «Кружок», «Голосовое» или «Файл»."""
     value = str(text or "").strip()
     if value:
         return value
@@ -968,6 +1347,10 @@ def message_text_for_send(
         return IMAGE_TEXT_FALLBACK
     if normalize_video_payload(video):
         return VIDEO_TEXT_FALLBACK
+    if normalize_circle_payload(circle):
+        return CIRCLE_TEXT_FALLBACK
+    if normalize_voice_payload(voice):
+        return VOICE_TEXT_FALLBACK
     if normalize_file_payload(file):
         return FILE_TEXT_FALLBACK
     return ""

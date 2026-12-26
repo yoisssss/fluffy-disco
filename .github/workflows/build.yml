@@ -71,7 +71,7 @@ jobs:
       - name: Install Flet
         run: |
           python -m pip install --upgrade pip
-          pip install flet[all] flet-notifications flet-video==1.1.4 pillow flet-apk-installer pyrebase4 cryptography pycryptodome
+          pip install flet[all] flet-notifications flet-video==1.1.4 flet-audio==1.1.4 flet-audio-recorder==1.1.4 flet-camera==1.1.4 flet-permission-handler==1.1.4 pillow flet-apk-installer pyrebase4 cryptography pycryptodome
 
       # versionCode (build_number) растёт с каждым запуском — Android всегда
       # ставит обновление поверх, не требуя удалить приложение и данные

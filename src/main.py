@@ -19,8 +19,11 @@ from collections import OrderedDict
 from aiva_core import (
     CHAT_INCREMENTAL_MESSAGES_LIMIT,
     CHAT_INITIAL_MESSAGES_LIMIT,
+    CIRCLE_DEFAULT_DURATION_MS,
+    CIRCLE_TEXT_FALLBACK,
     FILE_TEXT_FALLBACK,
     IMAGE_TEXT_FALLBACK,
+    MEDIA_DURATION_MAX_MS,
     PRESENCE_HEARTBEAT_SECONDS,
     REACTION_EMOJIS,
     STICKERS,
@@ -29,9 +32,12 @@ from aiva_core import (
     UPDATE_PARALLEL_THREADS,
     VIDEO_EXTENSION_MIMES,
     VIDEO_TEXT_FALLBACK,
+    VOICE_TEXT_FALLBACK,
     UpdateDownloadError,
     admin_session_payload,
     cleanup_update_leftovers,
+    circle_download_data,
+    decode_voice_data_url,
     dm_chat_key,
     download_parallel_ranges,
     file_download_data,
@@ -39,8 +45,10 @@ from aiva_core import (
     format_download_eta,
     format_download_eta_short,
     format_file_size,
+    format_media_duration,
     format_message_time,
     guess_file_mime,
+    guess_video_mime,
     image_download_data,
     is_db_url,
     is_presence_online,
@@ -49,10 +57,12 @@ from aiva_core import (
     is_valid_uid,
     is_verify_request_approved,
     is_version_stale,
+    make_circle_payload,
     make_file_payload,
     make_image_data_url,
     make_reply_payload,
     make_video_payload,
+    make_voice_payload,
     merge_message_records,
     message_timestamp_ms,
     message_deleted_for_path,
@@ -62,6 +72,7 @@ from aiva_core import (
     messages_path,
     messages_tail_url,
     newest_message_key,
+    normalize_circle_payload,
     normalize_email,
     normalize_file_payload,
     normalize_image_data_url,
@@ -69,6 +80,7 @@ from aiva_core import (
     normalize_reply,
     normalize_sticker_id,
     normalize_video_payload,
+    normalize_voice_payload,
     notification_text,
     parse_admin_key_salt,
     parse_content_range,
@@ -90,6 +102,7 @@ from aiva_core import (
     video_download_data,
     video_playback_cache_name,
     visible_messages_for,
+    voice_download_data,
     with_auth_param,
 )
 
@@ -131,10 +144,40 @@ try:
 except Exception:
     ftv = None
 
+try:
+    import flet_audio as fta
+except Exception:
+    fta = None
+
+try:
+    import flet_audio_recorder as ftar
+except Exception:
+    ftar = None
+
+try:
+    import flet_camera as ftc
+except Exception:
+    ftc = None
+
+try:
+    import flet_permission_handler as ftph
+except Exception:
+    ftph = None
+
+
+async def _read_web_blob_bytes(blob_url):
+    """Читает байты Blob URL, который возвращает запись на web (Pyodide)."""
+    import js  # type: ignore[import-not-found]
+
+    response = await js.fetch(blob_url)
+    buffer = await response.arrayBuffer()
+    return bytes(js.Uint8Array.new(buffer).to_py())
+
+
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.6"
+APP_VERSION = "beta-0.6.7"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -372,8 +415,33 @@ def main(page: ft.Page):
     _register_page_service(image_picker)
     file_picker = ft.FilePicker()
     _register_page_service(file_picker)
+    circle_picker = ft.FilePicker()
+    _register_page_service(circle_picker)
     url_launcher = ft.UrlLauncher()
     _register_page_service(url_launcher)
+
+    audio_recorder = None
+    if ftar is not None:
+        try:
+            audio_recorder = ftar.AudioRecorder()
+            _register_page_service(audio_recorder)
+        except Exception as ex:
+            log.warning("flet-audio-recorder недоступен: %s", ex)
+            audio_recorder = None
+
+    permission_handler = None
+    if ftph is not None:
+        try:
+            _perm_platform = getattr(page, "platform", None)
+            # На Windows/Linux/macOS и в веб-сборке не создаём сервис:
+            # на desktop без поддержки он падает в before_update, а в браузере
+            # разрешения запрашивают сами плагины записи/камеры.
+            if not page.web and _perm_platform in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS):
+                permission_handler = ftph.PermissionHandler()
+                _register_page_service(permission_handler)
+        except Exception as ex:
+            log.warning("flet-permission-handler недоступен: %s", ex)
+            permission_handler = None
 
     def is_admin_account():
         return bool(admin_uid and current_uid and current_uid == admin_uid)
@@ -1971,6 +2039,21 @@ def main(page: ft.Page):
         return await fut
 
     pending_initial_chat = None
+    voice_playback = {}
+    voice_ui = {}
+
+    async def stop_all_voice_playback():
+        entries = list(voice_playback.values())
+        voice_playback.clear()
+        voice_ui.clear()
+        for entry in entries:
+            audio = entry.get("audio")
+            if audio is None:
+                continue
+            try:
+                await audio.release()
+            except Exception as ex:
+                log.debug("voice release: %s", ex)
 
     def build_main_layout():
         if version_expired:
@@ -2083,10 +2166,24 @@ def main(page: ft.Page):
                 tooltip="Стикеры",
                 on_click=lambda e: open_sticker_picker(e),
             )
+            voice_button = icon_button(
+                ft.Icons.MIC,
+                p,
+                tooltip="Голосовое сообщение",
+                on_click=lambda e: page.run_task(open_voice_recorder, e),
+            )
+            circle_button = icon_button(
+                ft.Icons.FIBER_MANUAL_RECORD,
+                p,
+                tooltip="Видеосообщение (кружок)",
+                on_click=lambda e: page.run_task(open_circle_recorder, e),
+            )
             pending_image = None
             pending_sticker = None
             pending_file = None
             pending_video = None
+            pending_voice = None
+            pending_circle = None
             image_preview_image = ft.Image(
                 src="",
                 width=56,
@@ -2160,6 +2257,36 @@ def main(page: ft.Page):
                 padding=ft.Padding.symmetric(horizontal=10, vertical=6),
                 bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
             )
+            voice_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False, color=p["muted"], font_family=FONT_BODY)
+            voice_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    ft.Icon(ft.Icons.GRAPHIC_EQ, size=22, color=p["ink"]),
+                    ft.Container(content=voice_preview_text, expand=True),
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
+                        tooltip="Убрать голосовое",
+                        on_click=lambda e: clear_pending_voice(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
+            )
+            circle_preview_text = ft.Text("", size=12, max_lines=2, overflow=ft.TextOverflow.ELLIPSIS, no_wrap=False, color=p["muted"], font_family=FONT_BODY)
+            circle_preview = ft.Container(
+                visible=False,
+                content=ft.Row([
+                    ft.Icon(ft.Icons.FIBER_MANUAL_RECORD, size=22, color=p["ink"]),
+                    ft.Container(content=circle_preview_text, expand=True),
+                    icon_button(
+                        ft.Icons.CLOSE, p, size=28, icon_size=15,
+                        tooltip="Убрать кружок",
+                        on_click=lambda e: clear_pending_circle(),
+                    ),
+                ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                bgcolor=p["panel_soft"], border=ft.Border.all(1, p["line"]), border_radius=14,
+            )
 
             presence_task = None
             presence_stopped = False
@@ -2204,6 +2331,10 @@ def main(page: ft.Page):
                         presence_task.cancel()
                     except Exception as ex:
                         log.debug("cleanup_layout: %s", ex)
+                try:
+                    page.run_task(stop_all_voice_playback)
+                except Exception as ex:
+                    log.debug("cleanup_layout voice: %s", ex)
 
             notify_state["layout_cleanup"] = _cleanup_layout
 
@@ -2269,6 +2400,26 @@ def main(page: ft.Page):
                 _reset_pending_video()
                 page.update()
 
+            def _reset_pending_voice():
+                nonlocal pending_voice
+                pending_voice = None
+                voice_preview.visible = False
+                voice_preview_text.value = ""
+
+            def clear_pending_voice(e=None):
+                _reset_pending_voice()
+                page.update()
+
+            def _reset_pending_circle():
+                nonlocal pending_circle
+                pending_circle = None
+                circle_preview.visible = False
+                circle_preview_text.value = ""
+
+            def clear_pending_circle(e=None):
+                _reset_pending_circle()
+                page.update()
+
             def pick_sticker(sticker_id):
                 nonlocal pending_sticker
                 sticker = STICKERS.get(sticker_id)
@@ -2277,6 +2428,8 @@ def main(page: ft.Page):
                 _reset_pending_image()
                 _reset_pending_file()
                 _reset_pending_video()
+                _reset_pending_voice()
+                _reset_pending_circle()
                 pending_sticker = sticker_id
                 sticker_preview_image.src = sticker["asset"]
                 sticker_preview_text.value = f"Стикер: {sticker['label']}"
@@ -2381,6 +2534,8 @@ def main(page: ft.Page):
                     return
                 _reset_pending_sticker()
                 _reset_pending_file()
+                _reset_pending_voice()
+                _reset_pending_circle()
                 if is_video:
                     _reset_pending_image()
                     pending_video = video_payload
@@ -2429,6 +2584,8 @@ def main(page: ft.Page):
                 _reset_pending_image()
                 _reset_pending_sticker()
                 _reset_pending_video()
+                _reset_pending_voice()
+                _reset_pending_circle()
                 pending_file = file_payload
                 file_preview_text.value = (
                     f"Файл: {file_payload['name']} (~{format_file_size(file_payload['size'])})"
@@ -2494,6 +2651,68 @@ def main(page: ft.Page):
                     result_text = "Видео сохранено"
                 elif page.web:
                     result_text = "Скачивание видео началось"
+                else:
+                    return
+                page.snack_bar = snack((result_text))
+                page.snack_bar.open = True
+                page.update()
+
+            async def save_voice(message_id, voice_raw):
+                prepared = voice_download_data(voice_raw, message_id)
+                if not prepared:
+                    page.snack_bar = snack(("Не удалось подготовить голосовое к скачиванию."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                voice_bytes, file_name = prepared
+                try:
+                    saved_to = await image_picker.save_file(
+                        dialog_title="Сохранить голосовое сообщение",
+                        file_name=file_name,
+                        file_type=ft.FilePickerFileType.AUDIO,
+                        src_bytes=voice_bytes,
+                    )
+                except Exception as ex:
+                    log.debug("voice save: %s", ex)
+                    page.snack_bar = snack(("Не удалось сохранить голосовое. Попробуйте ещё раз."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if saved_to:
+                    result_text = "Голосовое сохранено"
+                elif page.web:
+                    result_text = "Скачивание голосового началось"
+                else:
+                    return
+                page.snack_bar = snack((result_text))
+                page.snack_bar.open = True
+                page.update()
+
+            async def save_circle(message_id, circle_raw):
+                prepared = circle_download_data(circle_raw, message_id)
+                if not prepared:
+                    page.snack_bar = snack(("Не удалось подготовить кружок к скачиванию."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                circle_bytes, file_name = prepared
+                try:
+                    saved_to = await image_picker.save_file(
+                        dialog_title="Сохранить кружок",
+                        file_name=file_name,
+                        file_type=ft.FilePickerFileType.VIDEO,
+                        src_bytes=circle_bytes,
+                    )
+                except Exception as ex:
+                    log.debug("circle save: %s", ex)
+                    page.snack_bar = snack(("Не удалось сохранить кружок. Попробуйте ещё раз."))
+                    page.snack_bar.open = True
+                    page.update()
+                    return
+                if saved_to:
+                    result_text = "Кружок сохранён"
+                elif page.web:
+                    result_text = "Скачивание кружка началось"
                 else:
                     return
                 page.snack_bar = snack((result_text))
@@ -2641,6 +2860,784 @@ def main(page: ft.Page):
                         _deleted[current_uid] = True
                         _sync_msg["deleted_for"] = _deleted
                 poll_wakeup.set()
+
+            def _show_media_snack(text):
+                page.snack_bar = snack(text)
+                page.snack_bar.open = True
+                page.update()
+
+            def _close_overlay_dialog(dialog):
+                try:
+                    dialog.open = False
+                    overlay = getattr(page, "overlay", None)
+                    if overlay is not None and dialog in overlay:
+                        try:
+                            overlay.remove(dialog)
+                        except Exception:
+                            pass
+                except Exception as ex:
+                    log.debug("dialog close: %s", ex)
+                try:
+                    page.update()
+                except Exception:
+                    pass
+
+            def _cancel_timer_task(task):
+                if task is None:
+                    return
+                try:
+                    current = asyncio.current_task()
+                except RuntimeError:
+                    current = None
+                if task is not current:
+                    try:
+                        task.cancel()
+                    except Exception:
+                        pass
+
+            def _remove_file_quiet(path):
+                if not path:
+                    return
+                try:
+                    if os.path.isfile(path):
+                        os.remove(path)
+                except OSError:
+                    pass
+
+            async def _ensure_media_permission(kind):
+                if not page.web and permission_handler is not None and ftph is not None:
+                    perm = ftph.Permission.CAMERA if kind == "camera" else ftph.Permission.MICROPHONE
+                    try:
+                        status = await permission_handler.get_status(perm)
+                        if status != ftph.PermissionStatus.GRANTED:
+                            status = await permission_handler.request(perm)
+                        if status != ftph.PermissionStatus.GRANTED:
+                            return False
+                    except Exception as ex:
+                        log.debug("permission %s: %s", kind, ex)
+                if not page.web and kind == "microphone" and audio_recorder is not None:
+                    try:
+                        allowed = await audio_recorder.has_permission()
+                        if allowed is False:
+                            return False
+                    except Exception as ex:
+                        log.debug("microphone permission: %s", ex)
+                return True
+
+            def _voice_ui_apply(voice_key):
+                entry = voice_playback.get(voice_key)
+                ui = voice_ui.get(voice_key)
+                if entry is None or ui is None:
+                    return
+                try:
+                    current_state = entry.get("state")
+                    duration = entry.get("duration") or ui.get("duration_ms") or 0
+                    pos = entry.get("position") or 0
+                    playing = fta is not None and current_state == fta.AudioState.PLAYING
+                    ui["button"].icon = ft.Icons.PAUSE if playing else ft.Icons.PLAY_ARROW
+                    ui["button"].tooltip = "Пауза" if playing else "Прослушать"
+                    if duration:
+                        ui["progress"].value = max(0.0, min(1.0, pos / duration))
+                        ui["duration"].value = format_media_duration(duration)
+                    ui["position"].value = format_media_duration(max(0, pos))
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
+                except Exception as ex:
+                    log.debug("voice ui: %s", ex)
+
+            def _voice_state_changed(voice_key, e):
+                entry = voice_playback.get(voice_key)
+                if entry is None:
+                    return
+                state = getattr(e, "state", None)
+                if state is None:
+                    return
+                entry["state"] = state
+                if state in (fta.AudioState.STOPPED, fta.AudioState.COMPLETED, fta.AudioState.DISPOSED):
+                    entry["position"] = 0
+                _voice_ui_apply(voice_key)
+
+            def _voice_position_changed(voice_key, e):
+                entry = voice_playback.get(voice_key)
+                if entry is None:
+                    return
+                try:
+                    entry["position"] = max(0, int(getattr(e, "position", 0) or 0))
+                except (TypeError, ValueError):
+                    return
+                _voice_ui_apply(voice_key)
+
+            def _voice_duration_changed(voice_key, e):
+                entry = voice_playback.get(voice_key)
+                if entry is None:
+                    return
+                duration = getattr(e, "duration", None)
+                ms = getattr(duration, "in_milliseconds", None)
+                if ms is None:
+                    return
+                entry["duration"] = max(1, int(ms))
+                _voice_ui_apply(voice_key)
+
+            async def toggle_voice_playback(voice_key, voice_raw):
+                if fta is None:
+                    _show_media_snack("Воспроизведение голосовых недоступно.")
+                    return
+                payload = normalize_voice_payload(voice_raw)
+                if not payload:
+                    return
+                entry = voice_playback.get(voice_key)
+                if entry is None:
+                    decoded = decode_voice_data_url(payload["data"])
+                    if not decoded:
+                        _show_media_snack("Не удалось подготовить голосовое к воспроизведению.")
+                        return
+                    voice_bytes, _ = decoded
+                    try:
+                        audio = fta.Audio(
+                            src=voice_bytes,
+                            autoplay=False,
+                            release_mode=fta.ReleaseMode.STOP,
+                            on_state_change=lambda e, key=voice_key: _voice_state_changed(key, e),
+                            on_position_change=lambda e, key=voice_key: _voice_position_changed(key, e),
+                            on_duration_change=lambda e, key=voice_key: _voice_duration_changed(key, e),
+                        )
+                        _register_page_service(audio)
+                    except Exception as ex:
+                        log.warning("voice audio init: %s", ex)
+                        _show_media_snack("Не удалось подготовить голосовое к воспроизведению.")
+                        return
+                    entry = {
+                        "audio": audio,
+                        "state": fta.AudioState.STOPPED,
+                        "position": 0,
+                        "duration": payload["duration"],
+                    }
+                    voice_playback[voice_key] = entry
+                for other_key, other_entry in list(voice_playback.items()):
+                    if other_key == voice_key:
+                        continue
+                    other_audio = other_entry.get("audio")
+                    other_state = other_entry.get("state")
+                    if other_audio is not None and other_state in (fta.AudioState.PLAYING, fta.AudioState.PAUSED):
+                        try:
+                            await other_audio.pause()
+                            if (other_entry.get("position") or 0) > 0:
+                                await other_audio.seek(0)
+                        except Exception as ex:
+                            log.debug("voice pause other: %s", ex)
+                        other_entry["state"] = fta.AudioState.PAUSED
+                        other_entry["position"] = 0
+                        _voice_ui_apply(other_key)
+                audio = entry["audio"]
+                previous_state = entry.get("state")
+                previous_position = entry.get("position") or 0
+                try:
+                    if previous_state == fta.AudioState.PLAYING:
+                        entry["state"] = fta.AudioState.PAUSED
+                        _voice_ui_apply(voice_key)
+                        await audio.pause()
+                    elif previous_state == fta.AudioState.PAUSED:
+                        entry["state"] = fta.AudioState.PLAYING
+                        _voice_ui_apply(voice_key)
+                        await audio.resume()
+                    else:
+                        entry["position"] = 0
+                        entry["state"] = fta.AudioState.PLAYING
+                        _voice_ui_apply(voice_key)
+                        await audio.play(position=0)
+                except Exception as ex:
+                    log.warning("voice play: %s", ex)
+                    entry["state"] = previous_state
+                    entry["position"] = previous_position
+                    _voice_ui_apply(voice_key)
+                    _show_media_snack("Не удалось воспроизвести голосовое сообщение.")
+
+            def _build_circle_view(circle_info, size):
+                source = None
+                if ftv is not None:
+                    if page.web:
+                        source = circle_info.get("data")
+                    else:
+                        source = _video_playback_source(circle_info)
+                if source and ftv is not None:
+                    circle_player = ftv.Video(
+                        playlist=[ftv.VideoMedia(resource=source)],
+                        autoplay=True,
+                        muted=True,
+                        playlist_mode=ftv.PlaylistMode.LOOP,
+                        controls=ftv.MaterialVideoControls(
+                            display_seek_bar=False,
+                            automatically_imply_skip_next_button=False,
+                            automatically_imply_skip_previous_button=False,
+                            visible_on_mount=False,
+                            button_bar_button_color="#FFFFFF",
+                            backdrop_color=rgba("#000000", 0.35),
+                        ),
+                        fill_color="#000000",
+                        width=size,
+                        height=size,
+                        fit=ft.BoxFit.COVER,
+                        on_error=lambda e: log.debug("circle playback: %s", getattr(e, "data", "")),
+                    )
+                    return ft.Container(
+                        width=size,
+                        height=size,
+                        border_radius=size // 2,
+                        clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                        bgcolor="#000000",
+                        content=circle_player,
+                    )
+                return ft.Container(
+                    width=size,
+                    height=size,
+                    border_radius=size // 2,
+                    clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                    bgcolor="#000000",
+                    alignment=ft.Alignment(0, 0),
+                    content=ft.Icon(ft.Icons.FIBER_MANUAL_RECORD, size=max(24, size // 3), color="#FFFFFF"),
+                )
+
+            def _circle_recording_supported():
+                if ftc is None:
+                    return False
+                if page.web:
+                    return True
+                return getattr(page, "platform", None) in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)
+
+            def _attach_circle_payload(payload):
+                nonlocal pending_circle
+                if not payload:
+                    return
+                _reset_pending_image()
+                _reset_pending_sticker()
+                _reset_pending_file()
+                _reset_pending_video()
+                _reset_pending_voice()
+                pending_circle = payload
+                circle_preview_text.value = (
+                    f"Кружок: {format_media_duration(payload['duration'])} "
+                    f"(~{format_file_size(payload['size'])})"
+                )
+                circle_preview.visible = True
+                page.update()
+
+            async def pick_circle_file(e=None):
+                chat_id = active_chat_id
+                if not chat_id:
+                    return
+                try:
+                    files = await circle_picker.pick_files(
+                        dialog_title="Выберите видео для кружка",
+                        file_type=ft.FilePickerFileType.VIDEO,
+                        allow_multiple=False,
+                        with_data=True,
+                    )
+                except Exception as ex:
+                    log.warning("circle pick: %s", ex)
+                    _show_media_snack("Не удалось открыть выбор видео.")
+                    return
+                if not files:
+                    return
+                picked = files[0]
+                picked_name = str(getattr(picked, "name", None) or "aiva_circle.mp4")
+                picked_mime = str(
+                    getattr(picked, "mime_type", None) or getattr(picked, "type", None) or ""
+                ).lower()
+                try:
+                    raw = getattr(picked, "bytes", None)
+                    path = getattr(picked, "path", None)
+                    if not raw and path:
+                        def _read_picked_circle():
+                            with open(path, "rb") as fh:
+                                return fh.read()
+                        raw = await asyncio.to_thread(_read_picked_circle)
+                    if not raw:
+                        raise ValueError("Не удалось прочитать выбранный файл.")
+                    circle_mime = guess_video_mime(picked_name, picked_mime or None)
+                    payload = await asyncio.to_thread(
+                        make_circle_payload,
+                        raw,
+                        picked_name,
+                        circle_mime,
+                        CIRCLE_DEFAULT_DURATION_MS,
+                    )
+                except Exception as ex:
+                    log.debug("circle pick payload: %s", ex)
+                    _show_media_snack(str(ex) or "Не удалось подготовить видеосообщение.")
+                    return
+                if not chat_id or active_chat_id != chat_id:
+                    return
+                _attach_circle_payload(payload)
+
+            async def open_voice_recorder(e=None):
+                if audio_recorder is None or ftar is None:
+                    _show_media_snack("Запись голосовых сообщений недоступна на этом устройстве.")
+                    return
+                chat_id = active_chat_id
+                if not chat_id:
+                    return
+                if not await _ensure_media_permission("microphone"):
+                    _show_media_snack("Нужно разрешение на использование микрофона.")
+                    return
+                if active_chat_id != chat_id:
+                    return
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+                temp_path = ""
+                if not page.web:
+                    try:
+                        fd, temp_path = tempfile.mkstemp(prefix="aiva_voice_", suffix=".m4a")
+                        os.close(fd)
+                    except OSError as ex:
+                        log.warning("voice temp: %s", ex)
+                        _show_media_snack("Не удалось подготовить запись голосового.")
+                        return
+                encoder = ftar.AudioEncoder.OPUS if page.web else ftar.AudioEncoder.AACLC
+                try:
+                    started = await audio_recorder.start_recording(
+                        output_path=None if page.web else temp_path,
+                        configuration=ftar.AudioRecorderConfiguration(encoder=encoder),
+                    )
+                    if started is False:
+                        raise RuntimeError("recorder did not start")
+                except Exception as ex:
+                    log.warning("voice record start: %s", ex)
+                    _remove_file_quiet(temp_path)
+                    _show_media_snack("Не удалось начать запись. Проверьте микрофон и разрешения.")
+                    return
+                recording = True
+                stopping = False
+                started_at = time.monotonic()
+                timer_holder = {"task": None}
+                payload_holder = {"voice": None}
+                closed_holder = {"closed": False}
+                dialog_w, _dialog_h = responsive_dialog_size(page.width, page.height)
+                timer_text = ft.Text(
+                    "0:00", size=32, weight=ft.FontWeight.W_700, color=p["ink"],
+                    font_family=FONT_BODY, text_align=ft.TextAlign.CENTER,
+                )
+                status_text = body_text("Идёт запись…", p, size=13, text_align=ft.TextAlign.CENTER)
+                progress_bar = ft.ProgressBar(value=0, color=p["ink"], bgcolor=p["line"], bar_height=5, border_radius=3)
+                dialog = cosmic_dialog(
+                    "Голосовое сообщение",
+                    ft.Container(
+                        content=ft.Column([
+                            ft.Container(
+                                content=ft.Icon(ft.Icons.MIC, size=30, color=p["on_accent"]),
+                                width=64, height=64, border_radius=32, alignment=ft.Alignment(0, 0), bgcolor=p["accent"],
+                            ),
+                            timer_text,
+                            progress_bar,
+                            status_text,
+                        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+                        width=dialog_w,
+                    ),
+                    p,
+                    actions=[],
+                    inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
+                    content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                )
+                dialog.modal = True
+
+                async def cancel_voice_recording(e=None):
+                    nonlocal recording, stopping
+                    closed_holder["closed"] = True
+                    _cancel_timer_task(timer_holder.get("task"))
+                    timer_holder["task"] = None
+                    if recording:
+                        recording = False
+                        stopping = True
+                        try:
+                            await audio_recorder.cancel_recording()
+                        except Exception as ex:
+                            log.debug("voice cancel: %s", ex)
+                    _remove_file_quiet(temp_path)
+                    _close_overlay_dialog(dialog)
+
+                async def stop_voice_recording(e=None):
+                    nonlocal recording, stopping
+                    if stopping or not recording:
+                        return
+                    stopping = True
+                    recording = False
+                    _cancel_timer_task(timer_holder.get("task"))
+                    timer_holder["task"] = None
+                    result = None
+                    try:
+                        result = await audio_recorder.stop_recording()
+                    except Exception as ex:
+                        log.warning("voice record stop: %s", ex)
+                    duration_ms = int(round((time.monotonic() - started_at) * 1000))
+                    duration_ms = max(1, min(MEDIA_DURATION_MAX_MS, duration_ms))
+                    raw_bytes = b""
+                    voice_name, voice_mime = "aiva_voice.webm", "audio/webm"
+                    try:
+                        if page.web:
+                            if isinstance(result, str) and result:
+                                raw_bytes = await _read_web_blob_bytes(result)
+                        else:
+                            read_path = result if isinstance(result, str) and result else temp_path
+                            if read_path and os.path.isfile(read_path):
+                                def _read_recorded_voice():
+                                    with open(read_path, "rb") as fh:
+                                        return fh.read()
+                                raw_bytes = await asyncio.to_thread(_read_recorded_voice)
+                                voice_name, voice_mime = "aiva_voice.m4a", "audio/mp4"
+                    except Exception as ex:
+                        log.warning("voice read: %s", ex)
+                    _remove_file_quiet(temp_path)
+                    stopping = False
+                    if closed_holder["closed"] or active_chat_id != chat_id:
+                        return
+                    payload = None
+                    if raw_bytes:
+                        try:
+                            payload = await asyncio.to_thread(
+                                make_voice_payload, raw_bytes, voice_name, voice_mime, duration_ms,
+                            )
+                        except Exception as ex:
+                            log.warning("voice payload: %s", ex)
+                            payload = None
+                    if payload is None:
+                        _close_overlay_dialog(dialog)
+                        _show_media_snack("Не удалось сохранить голосовое сообщение. Попробуйте ещё раз.")
+                        return
+                    payload_holder["voice"] = payload
+                    timer_text.value = format_media_duration(payload["duration"])
+                    progress_bar.value = 0
+                    status_text.value = (
+                        f"Готово · {format_media_duration(payload['duration'])} · "
+                        f"{format_file_size(payload['size'])}"
+                    )
+                    stop_button.visible = False
+                    retake_button.visible = True
+                    attach_button.visible = True
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
+
+                async def retake_voice_recording(e=None):
+                    closed_holder["closed"] = True
+                    _close_overlay_dialog(dialog)
+                    await open_voice_recorder()
+
+                async def attach_voice_recording(e=None):
+                    nonlocal pending_voice
+                    payload = payload_holder.get("voice")
+                    if not payload:
+                        return
+                    closed_holder["closed"] = True
+                    _close_overlay_dialog(dialog)
+                    _reset_pending_image()
+                    _reset_pending_sticker()
+                    _reset_pending_file()
+                    _reset_pending_video()
+                    _reset_pending_circle()
+                    pending_voice = payload
+                    voice_preview_text.value = (
+                        f"Голосовое: {format_media_duration(payload['duration'])} "
+                        f"(~{format_file_size(payload['size'])})"
+                    )
+                    voice_preview.visible = True
+                    page.update()
+
+                cancel_button = ghost_button("Отмена", p, on_click=lambda e: page.run_task(cancel_voice_recording, e))
+                stop_button = primary_button(
+                    "Остановить", p, on_click=lambda e: page.run_task(stop_voice_recording, e), icon=ft.Icons.STOP,
+                )
+                retake_button = ghost_button(
+                    "Записать заново", p, on_click=lambda e: page.run_task(retake_voice_recording, e),
+                )
+                retake_button.visible = False
+                attach_button = primary_button(
+                    "Прикрепить", p, on_click=lambda e: page.run_task(attach_voice_recording, e), icon=ft.Icons.SEND,
+                )
+                attach_button.visible = False
+                dialog.actions = [cancel_button, retake_button, stop_button, attach_button]
+                dialog.on_dismiss = lambda e: page.run_task(cancel_voice_recording, e)
+
+                async def _voice_timer_loop():
+                    try:
+                        while recording:
+                            if active_chat_id != chat_id:
+                                await cancel_voice_recording()
+                                return
+                            elapsed = int(round((time.monotonic() - started_at) * 1000))
+                            elapsed = min(elapsed, MEDIA_DURATION_MAX_MS)
+                            timer_text.value = format_media_duration(elapsed)
+                            progress_bar.value = min(1.0, elapsed / MEDIA_DURATION_MAX_MS)
+                            try:
+                                page.update()
+                            except Exception:
+                                pass
+                            if elapsed >= MEDIA_DURATION_MAX_MS:
+                                await stop_voice_recording()
+                                return
+                            await asyncio.sleep(0.2)
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception as ex:
+                        log.debug("voice timer: %s", ex)
+
+                page.overlay.append(dialog)
+                dialog.open = True
+                page.update()
+                try:
+                    timer_holder["task"] = asyncio.create_task(_voice_timer_loop())
+                except RuntimeError:
+                    timer_holder["task"] = page.run_task(_voice_timer_loop)
+
+            async def open_circle_recorder(e=None):
+                if not active_chat_id:
+                    return
+                if not _circle_recording_supported():
+                    await pick_circle_file()
+                    return
+                chat_id = active_chat_id
+                if not await _ensure_media_permission("camera"):
+                    _show_media_snack("Нужно разрешение на использование камеры.")
+                    return
+                if not await _ensure_media_permission("microphone"):
+                    _show_media_snack("Нужно разрешение на использование микрофона.")
+                    return
+                if not chat_id or active_chat_id != chat_id:
+                    return
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+                dialog_w, _dialog_h = responsive_dialog_size(page.width, page.height)
+                preview_size = max(140, min(260, dialog_w - 24))
+                timer_text = ft.Text(
+                    "0:00", size=28, weight=ft.FontWeight.W_700, color=p["ink"],
+                    font_family=FONT_BODY, text_align=ft.TextAlign.CENTER,
+                )
+                status_text = body_text("Подготовка камеры…", p, size=13, text_align=ft.TextAlign.CENTER)
+                progress_bar = ft.ProgressBar(value=0, color=p["ink"], bgcolor=p["line"], bar_height=5, border_radius=3)
+                camera_slot = ft.Container(
+                    width=preview_size,
+                    height=preview_size,
+                    border_radius=preview_size // 2,
+                    clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                    bgcolor="#000000",
+                    alignment=ft.Alignment(0, 0),
+                    content=ft.Icon(ft.Icons.VIDEO_CAMERA_BACK, size=32, color=p["muted"]),
+                )
+                dialog = cosmic_dialog(
+                    "Видеосообщение",
+                    ft.Container(
+                        content=ft.Column([
+                            camera_slot,
+                            timer_text,
+                            progress_bar,
+                            status_text,
+                        ], horizontal_alignment=ft.CrossAxisAlignment.CENTER, spacing=10, tight=True),
+                        width=dialog_w,
+                    ),
+                    p,
+                    actions=[],
+                    inset_padding=ft.Padding.symmetric(horizontal=12, vertical=24),
+                    content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
+                )
+                dialog.modal = True
+                state = {
+                    "closed": False,
+                    "recording": False,
+                    "stopping": False,
+                    "started_at": 0.0,
+                    "timer": None,
+                    "payload": None,
+                    "camera": None,
+                }
+
+                async def close_circle_dialog(e=None):
+                    camera = state.get("camera")
+                    state["closed"] = True
+                    _cancel_timer_task(state.get("timer"))
+                    state["timer"] = None
+                    was_recording = state.get("recording")
+                    state["recording"] = False
+                    if was_recording and camera is not None:
+                        try:
+                            await camera.stop_video_recording()
+                        except Exception as ex:
+                            log.debug("circle stop on close: %s", ex)
+                    state["camera"] = None
+                    try:
+                        camera_slot.content = None
+                    except Exception:
+                        pass
+                    _close_overlay_dialog(dialog)
+
+                async def stop_circle_recording(e=None):
+                    if state["stopping"] or not state["recording"]:
+                        return
+                    camera = state.get("camera")
+                    state["stopping"] = True
+                    state["recording"] = False
+                    _cancel_timer_task(state.get("timer"))
+                    state["timer"] = None
+                    raw = b""
+                    try:
+                        if camera is not None:
+                            raw = await camera.stop_video_recording()
+                    except Exception as ex:
+                        log.warning("circle record stop: %s", ex)
+                    duration_ms = int(round((time.monotonic() - state["started_at"]) * 1000))
+                    duration_ms = max(1, min(MEDIA_DURATION_MAX_MS, duration_ms))
+                    state["stopping"] = False
+                    if state["closed"] or active_chat_id != chat_id:
+                        return
+                    payload = None
+                    if raw:
+                        try:
+                            ext = ftc.detect_video_extension(raw) if ftc is not None else "mp4"
+                            if not ext or ext == "bin":
+                                ext = "mp4"
+                            circle_mime = VIDEO_EXTENSION_MIMES.get(ext) or guess_video_mime(f"aiva_circle.{ext}", None)
+                            name = f"aiva_circle_{int(time.time())}.{ext}"
+                            payload = await asyncio.to_thread(
+                                make_circle_payload, raw, name, circle_mime, duration_ms,
+                            )
+                        except Exception as ex:
+                            log.warning("circle payload: %s", ex)
+                            payload = None
+                    if payload is None:
+                        await close_circle_dialog()
+                        _show_media_snack("Не удалось сохранить видеосообщение. Попробуйте ещё раз.")
+                        return
+                    state["payload"] = payload
+                    camera_slot.content = _build_circle_view(payload, preview_size)
+                    timer_text.value = format_media_duration(payload["duration"])
+                    progress_bar.value = 0
+                    status_text.value = (
+                        f"Готово · {format_media_duration(payload['duration'])} · "
+                        f"{format_file_size(payload['size'])}"
+                    )
+                    record_button.visible = False
+                    retake_button.visible = True
+                    attach_button.visible = True
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
+
+                async def retake_circle_recording(e=None):
+                    await close_circle_dialog()
+                    await open_circle_recorder()
+
+                async def attach_circle_recording(e=None):
+                    payload = state.get("payload")
+                    if not payload:
+                        return
+                    await close_circle_dialog()
+                    _attach_circle_payload(payload)
+
+                async def on_circle_record_button(e=None):
+                    if state["recording"]:
+                        await stop_circle_recording()
+
+                cancel_button = ghost_button("Отмена", p, on_click=lambda e: page.run_task(close_circle_dialog, e))
+                record_button = primary_button(
+                    "Подготовка…", p, on_click=lambda e: page.run_task(on_circle_record_button, e),
+                    icon=ft.Icons.VIDEO_CAMERA_BACK,
+                )
+                record_button.disabled = True
+                retake_button = ghost_button(
+                    "Записать заново", p, on_click=lambda e: page.run_task(retake_circle_recording, e),
+                )
+                retake_button.visible = False
+                attach_button = primary_button(
+                    "Прикрепить", p, on_click=lambda e: page.run_task(attach_circle_recording, e), icon=ft.Icons.SEND,
+                )
+                attach_button.visible = False
+                dialog.actions = [cancel_button, retake_button, record_button, attach_button]
+                dialog.on_dismiss = lambda e: page.run_task(close_circle_dialog, e)
+
+                async def _circle_timer_loop():
+                    try:
+                        while state["recording"]:
+                            if active_chat_id != chat_id:
+                                await close_circle_dialog()
+                                return
+                            elapsed = int(round((time.monotonic() - state["started_at"]) * 1000))
+                            elapsed = min(elapsed, MEDIA_DURATION_MAX_MS)
+                            timer_text.value = format_media_duration(elapsed)
+                            progress_bar.value = min(1.0, elapsed / MEDIA_DURATION_MAX_MS)
+                            try:
+                                page.update()
+                            except Exception:
+                                pass
+                            if elapsed >= MEDIA_DURATION_MAX_MS:
+                                await stop_circle_recording()
+                                return
+                            await asyncio.sleep(0.2)
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception as ex:
+                        log.debug("circle timer: %s", ex)
+
+                page.overlay.append(dialog)
+                dialog.open = True
+                page.update()
+                try:
+                    camera = ftc.Camera(width=preview_size, height=preview_size)
+                    state["camera"] = camera
+                    camera_slot.content = camera
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
+                except Exception as ex:
+                    log.warning("circle camera init: %s", ex)
+                    await close_circle_dialog()
+                    _show_media_snack("Не удалось запустить камеру. Проверьте разрешения.")
+                    return
+                await asyncio.sleep(0.15)
+                try:
+                    cameras = await camera.get_available_cameras()
+                    if not cameras:
+                        raise RuntimeError("Камера не найдена.")
+                    chosen = next(
+                        (c for c in cameras if getattr(c, "lens_direction", None) == ftc.CameraLensDirection.FRONT),
+                        cameras[0],
+                    )
+                    if state["closed"]:
+                        return
+                    await camera.initialize(chosen, ftc.ResolutionPreset.MEDIUM, enable_audio=True)
+                    if state["closed"]:
+                        return
+                    await camera.prepare_for_video_recording()
+                    if state["closed"]:
+                        return
+                    await camera.start_video_recording()
+                except Exception as ex:
+                    log.warning("circle camera start: %s", ex)
+                    if not state["closed"]:
+                        await close_circle_dialog()
+                        _show_media_snack("Не удалось запустить камеру. Проверьте разрешения.")
+                    return
+                if state["closed"]:
+                    try:
+                        await camera.stop_video_recording()
+                    except Exception:
+                        pass
+                    return
+                state["recording"] = True
+                state["started_at"] = time.monotonic()
+                timer_text.value = "0:00"
+                progress_bar.value = 0
+                status_text.value = "Идёт запись кружка…"
+                record_button.content.value = "Остановить"
+                record_button.icon = ft.Icons.STOP
+                record_button.disabled = False
+                try:
+                    page.update()
+                except Exception:
+                    pass
+                try:
+                    state["timer"] = asyncio.create_task(_circle_timer_loop())
+                except RuntimeError:
+                    state["timer"] = page.run_task(_circle_timer_loop)
 
             def create_bubble(data, users_map=None, online_map=None):
                 p = palette(page.theme_mode == ft.ThemeMode.DARK)
@@ -2817,12 +3814,108 @@ def main(page: ft.Page):
                         border_radius=12,
                         padding=ft.Padding.all(6),
                     ))
+                voice_info = normalize_voice_payload(data.get('voice'))
+                if voice_info:
+                    voice_key = msg_id or f"voice:{id(data)}"
+                    existing_voice = voice_playback.get(voice_key)
+                    voice_playing = bool(
+                        fta is not None and existing_voice
+                        and existing_voice.get("state") == fta.AudioState.PLAYING
+                    )
+                    voice_duration_ms = voice_info["duration"]
+                    voice_pos_ms = 0
+                    if existing_voice:
+                        voice_duration_ms = existing_voice.get("duration") or voice_duration_ms
+                        voice_pos_ms = existing_voice.get("position") or 0
+                    voice_progress_value = 0.0
+                    if voice_duration_ms:
+                        voice_progress_value = max(0.0, min(1.0, voice_pos_ms / voice_duration_ms))
+                    voice_width = max(190, min(280, _bubble_max_width() - 24))
+                    voice_bar_width = max(76, voice_width - 112)
+                    voice_play_button = ft.IconButton(
+                        icon=ft.Icons.PAUSE if voice_playing else ft.Icons.PLAY_ARROW,
+                        icon_size=20, width=38, height=38,
+                        tooltip="Пауза" if voice_playing else "Прослушать",
+                        icon_color=txt_color,
+                        style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10)),
+                        on_click=lambda e, k=voice_key, v=voice_info: page.run_task(toggle_voice_playback, k, v),
+                    )
+                    voice_progress_bar = ft.ProgressBar(
+                        value=voice_progress_value, bar_height=4, border_radius=2,
+                        color=txt_color, bgcolor=rgba(txt_color, 0.16), width=voice_bar_width,
+                    )
+                    voice_position_text = ft.Text(
+                        format_media_duration(voice_pos_ms), size=11, color=sub_color, font_family=FONT_BODY,
+                    )
+                    voice_duration_text = ft.Text(
+                        format_media_duration(voice_duration_ms), size=11, color=sub_color, font_family=FONT_BODY,
+                    )
+                    voice_ui[voice_key] = {
+                        "button": voice_play_button,
+                        "progress": voice_progress_bar,
+                        "position": voice_position_text,
+                        "duration": voice_duration_text,
+                        "duration_ms": voice_duration_ms,
+                    }
+                    content_controls.append(ft.Container(
+                        content=ft.Row([
+                            voice_play_button,
+                            ft.Column([
+                                voice_progress_bar,
+                                ft.Row([
+                                    voice_position_text,
+                                    voice_duration_text,
+                                ], spacing=6, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                            ], spacing=4, tight=True),
+                            ft.IconButton(
+                                icon=ft.Icons.DOWNLOAD, icon_size=17, width=34, height=34,
+                                tooltip="Скачать голосовое", icon_color=txt_color,
+                                style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10)),
+                                on_click=lambda e, mid=msg_id, v=voice_info: page.run_task(save_voice, mid, v),
+                            ),
+                        ], spacing=8, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                        width=voice_width,
+                        bgcolor=subtle_bg,
+                        border=ft.Border.all(1, line_color),
+                        border_radius=14,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    ))
+                circle_info = normalize_circle_payload(data.get('circle'))
+                if circle_info:
+                    circle_size = max(140, min(220, _bubble_max_width() - 32))
+                    circle_caption = (
+                        f"{format_media_duration(circle_info['duration'])} · "
+                        f"{format_file_size(circle_info['size'])}"
+                    )
+                    content_controls.append(ft.Container(
+                        content=ft.Column([
+                            _build_circle_view(circle_info, circle_size),
+                            ft.Row([
+                                ft.Icon(ft.Icons.FIBER_MANUAL_RECORD, size=15, color=sub_color),
+                                ft.Text(circle_caption, size=11, color=sub_color, font_family=FONT_BODY),
+                                ft.Container(expand=True),
+                                ft.IconButton(
+                                    icon=ft.Icons.DOWNLOAD, icon_size=17, width=34, height=34,
+                                    tooltip="Скачать кружок", icon_color=txt_color,
+                                    style=ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10)),
+                                    on_click=lambda e, mid=msg_id, c=circle_info: page.run_task(save_circle, mid, c),
+                                ),
+                            ], spacing=4, width=circle_size, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        ], spacing=4, tight=True, horizontal_alignment=ft.CrossAxisAlignment.CENTER),
+                        width=circle_size + 12,
+                        bgcolor=subtle_bg,
+                        border=ft.Border.all(1, line_color),
+                        border_radius=16,
+                        padding=ft.Padding.all(6),
+                    ))
                 text_value = str(data.get('text') or '')
                 hide_fallback = (
                     (img_src and text_value.strip() == IMAGE_TEXT_FALLBACK)
                     or (sticker_id and text_value.strip() == STICKER_TEXT_FALLBACK)
                     or (file_info and text_value.strip() == FILE_TEXT_FALLBACK)
                     or (video_info and text_value.strip() == VIDEO_TEXT_FALLBACK)
+                    or (voice_info and text_value.strip() == VOICE_TEXT_FALLBACK)
+                    or (circle_info and text_value.strip() == CIRCLE_TEXT_FALLBACK)
                 )
                 if text_value and not hide_fallback:
                     content_controls.append(ft.Text(text_value, size=15, color=txt_color, no_wrap=False, font_family=FONT_BODY))
@@ -3043,6 +4136,9 @@ def main(page: ft.Page):
                 _reset_pending_sticker()
                 _reset_pending_file()
                 _reset_pending_video()
+                _reset_pending_voice()
+                _reset_pending_circle()
+                await stop_all_voice_playback()
                 try: clear_menu_button.visible = (chat_id != "global")
                 except Exception as ex: log.debug("switch_chat: кнопка меню ещё не создана: %s", ex)
                 chat_list.controls.clear(); page.update()
@@ -3194,6 +4290,8 @@ def main(page: ft.Page):
                                 normalize_sticker_id(m.get('sticker')),
                                 normalize_file_payload(m.get('file')),
                                 normalize_video_payload(m.get('video')),
+                                normalize_voice_payload(m.get('voice')),
+                                normalize_circle_payload(m.get('circle')),
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
@@ -3265,7 +4363,7 @@ def main(page: ft.Page):
             send_lock = asyncio.Lock()
 
             async def do_send(e):
-                nonlocal reply_target, pending_image, pending_sticker, pending_file, pending_video
+                nonlocal reply_target, pending_image, pending_sticker, pending_file, pending_video, pending_voice, pending_circle
                 async with send_lock:
                     raw_text = new_message.value or ""
                     text_value = raw_text.strip()
@@ -3273,9 +4371,12 @@ def main(page: ft.Page):
                     sticker_to_send = pending_sticker
                     file_to_send = pending_file
                     video_to_send = pending_video
+                    voice_to_send = pending_voice
+                    circle_to_send = pending_circle
                     reply_to_send = dict(reply_target) if reply_target else None
                     text_to_send = message_text_for_send(
                         text_value, image_to_send, sticker_to_send, file_to_send, video_to_send,
+                        voice=voice_to_send, circle=circle_to_send,
                     )
                     if not text_to_send: return
                     if await maintenance_kick():
@@ -3294,6 +4395,10 @@ def main(page: ft.Page):
                             data["sticker"] = sticker_to_send
                         if video_to_send:
                             data["video"] = dict(video_to_send)
+                        if voice_to_send:
+                            data["voice"] = dict(voice_to_send)
+                        if circle_to_send:
+                            data["circle"] = dict(circle_to_send)
                         if file_to_send:
                             data["file"] = dict(file_to_send)
                         if reply_to_send:
@@ -3313,6 +4418,10 @@ def main(page: ft.Page):
                             _reset_pending_file()
                         if pending_video == video_to_send:
                             _reset_pending_video()
+                        if pending_voice == voice_to_send:
+                            _reset_pending_voice()
+                        if pending_circle == circle_to_send:
+                            _reset_pending_circle()
                         poll_wakeup.set()
                     except Exception:
                         log.exception("Не удалось отправить сообщение")
@@ -3975,7 +5084,8 @@ def main(page: ft.Page):
             composer_bar = ft.Container(
                 content=ft.Column([
                     reply_bar, image_preview, sticker_preview, file_preview, video_preview,
-                    ft.Row([attach_button, attach_file_button, sticker_button, new_message, send_button], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
+                    voice_preview, circle_preview,
+                    ft.Row([attach_button, attach_file_button, sticker_button, voice_button, circle_button, new_message, send_button], spacing=4, vertical_alignment=ft.CrossAxisAlignment.CENTER, tight=True),
                 ], spacing=6, tight=True),
                 padding=ft.Padding.symmetric(horizontal=10, vertical=10),
                 margin=ft.Margin.only(left=12, right=12, top=4, bottom=12),

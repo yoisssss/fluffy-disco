@@ -1,10 +1,14 @@
 [project]
 name = "messenger"
-version = "beta-0.6.6"
+version = "beta-0.6.7"
 dependencies = [
     "flet",
     "flet-notifications",
     "flet-video==1.1.4",
+    "flet-audio==1.1.4",
+    "flet-audio-recorder==1.1.4",
+    "flet-camera==1.1.4",
+    "flet-permission-handler==1.1.4",
     "pillow",
     "pyrebase4",
     "cryptography",
@@ -31,6 +35,8 @@ bundle_id = "com.yoisss.aiva"
 
 [tool.flet.ios.info]
 NSPhotoLibraryUsageDescription = "Aiva использует доступ к фото, чтобы отправлять изображения в чат."
+NSMicrophoneUsageDescription = "Aiva использует микрофон, чтобы записывать голосовые сообщения."
+NSCameraUsageDescription = "Aiva использует камеру, чтобы записывать видеосообщения (кружки)."
 
 [tool.flet.web]
 pwa_background_color = "#000000"
@@ -49,6 +55,8 @@ icon_fit = "none"
 "android.permission.POST_NOTIFICATIONS" = true
 "android.permission.WRITE_EXTERNAL_STORAGE" = true
 "android.permission.REQUEST_INSTALL_PACKAGES" = true
+"android.permission.RECORD_AUDIO" = true
+"android.permission.CAMERA" = true
 
 [tool.ruff]
 target-version = "py312"
