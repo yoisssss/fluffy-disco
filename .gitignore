@@ -18,3 +18,6 @@ ui-debug.log
 base64_key.txt
 serviceAccount*.json
 .env
+
+# Локальный журнал переписки — не публикуется в GitHub
+CHAT_LOG.md
