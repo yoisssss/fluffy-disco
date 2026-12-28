@@ -4,6 +4,12 @@ on:
   push:
     branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Существующий тег релиза для IPA (например v169); пусто — определить по Android-сборке коммита"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write # публикация IPA в GitHub Release
@@ -157,6 +163,7 @@ jobs:
           RAW_VERSION: ${{ steps.version.outputs.raw_version }}
           RUN_NUMBER: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -173,24 +180,29 @@ jobs:
           PY
           echo "iOS build: $RAW_VERSION ($IOS_CF_VERSION), run $RUN_NUMBER, commit $COMMIT_SHA, неподписанный IPA — подписывается на iPhone через AltStore/SideStore/Sideloadly"
 
-          # Ждём появления запуска Android-сборки для этого же коммита.
-          ANDROID_RUN_NUMBER=""
-          for i in $(seq 1 30); do
-            ANDROID_RUN_NUMBER=$(gh api \
-              "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${COMMIT_SHA}&event=push&per_page=1" \
-              --jq '.workflow_runs[0].run_number // empty' 2>/dev/null || true)
-            if [ -n "$ANDROID_RUN_NUMBER" ]; then
-              break
+          TAG="${RELEASE_TAG:-}"
+          if [ -n "$TAG" ]; then
+            echo "Using release tag from workflow_dispatch input: $TAG"
+          else
+            # Ждём появления запуска Android-сборки для этого же коммита.
+            ANDROID_RUN_NUMBER=""
+            for i in $(seq 1 30); do
+              ANDROID_RUN_NUMBER=$(gh api \
+                "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?head_sha=${COMMIT_SHA}&event=push&per_page=1" \
+                --jq '.workflow_runs[0].run_number // empty' 2>/dev/null || true)
+              if [ -n "$ANDROID_RUN_NUMBER" ]; then
+                break
+              fi
+              echo "Waiting for Android workflow run for $COMMIT_SHA..."
+              sleep 10
+            done
+            if [ -z "$ANDROID_RUN_NUMBER" ]; then
+              echo "Android workflow run for $COMMIT_SHA was not found" >&2
+              exit 1
             fi
-            echo "Waiting for Android workflow run for $COMMIT_SHA..."
-            sleep 10
-          done
-          if [ -z "$ANDROID_RUN_NUMBER" ]; then
-            echo "Android workflow run for $COMMIT_SHA was not found" >&2
-            exit 1
+            TAG="v${ANDROID_RUN_NUMBER}"
+            echo "Android release tag: $TAG"
           fi
-          TAG="v${ANDROID_RUN_NUMBER}"
-          echo "Android release tag: $TAG"
 
           # Ждём, пока Android-сборка создаст релиз и загрузит APK.
           for i in $(seq 1 90); do
@@ -207,7 +219,7 @@ jobs:
           SHA=$(sha256sum build/ipa/aiva-ios.ipa | awk '{print $1}')
           printf '%s  aiva-ios.ipa\n' "$SHA" > build/ipa/aiva-ios.ipa.sha256
           echo "SHA-256 aiva-ios.ipa: $SHA"
-          gh release upload "$TAG" build/ipa/aiva-ios.ipa build/ipa/aiva-ios.ipa.sha256
+          gh release upload "$TAG" build/ipa/aiva-ios.ipa build/ipa/aiva-ios.ipa.sha256 --clobber
           echo "IPA attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
 
       - name: Telegram - post about iOS release
