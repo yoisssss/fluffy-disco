@@ -219,7 +219,7 @@ jobs:
           SHA=$(sha256sum build/ipa/aiva-ios.ipa | awk '{print $1}')
           printf '%s  aiva-ios.ipa\n' "$SHA" > build/ipa/aiva-ios.ipa.sha256
           echo "SHA-256 aiva-ios.ipa: $SHA"
-          gh release upload "$TAG" build/ipa/aiva-ios.ipa build/ipa/aiva-ios.ipa.sha256 --clobber
+          gh release upload "$TAG" build/ipa/aiva-ios.ipa build/ipa/aiva-ios.ipa.sha256
           echo "IPA attached to https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
 
       - name: Telegram - post about iOS release
