@@ -151,6 +151,7 @@ def test_landing_page_structure_assets_and_metadata():
     paths = {
         "styles.css": None,
         "app.js": None,
+        "domain-guard.js": None,
         "assets/blackhole.mp4": 700_000,
         "assets/blackhole-mobile.mp4": 450_000,
         "assets/blackhole-poster.jpg": 10_000,
@@ -201,8 +202,24 @@ def test_landing_page_structure_assets_and_metadata():
     assert not re.search(r"url\(\s*['\"]?https?://", css)
     assert "@import" not in css
 
-    # No inline scripts or event handlers: all behaviour lives in app.js.
+    # No inline scripts or event handlers: all behaviour lives in external scripts.
     assert not root.find_all("script", src=None)
+    script_srcs = [node.attrs.get("src") for node in root.find_all("script")]
+    assert script_srcs[0] == "domain-guard.js"
+    assert root.find_all("script")[0].attrs.get("defer") is None
+    assert script_srcs[-1] == "app.js"
+    assert html.index("domain-guard.js") < html.index("styles.css")
+    guard = (SITE / "domain-guard.js").read_text(encoding="utf-8")
+    for snippet in (
+        "yoisssss.github.io",
+        "aiva.strangled.net",
+        "aiva.jumpingcrab.com",
+        "ancestorOrigins",
+        "document.referrer",
+        "http://aiva.jumpingcrab.com/",
+        "window.location.replace",
+    ):
+        assert snippet in guard, snippet
     for node in root.descendants():
         assert not any(name.startswith("on") for name in node.attrs), node.tag
 
