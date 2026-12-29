@@ -1,0 +1,82 @@
+name: Сообщение об ошибке
+description: Что-то в Aiva работает неправильно или приводит к сбою
+title: "[Ошибка] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что помогаете сделать Aiva лучше.
+
+        **Не указывайте здесь пароли, админ-ключ, токены и личные данные.** Перед отправкой проверьте текст, скриншоты и логи.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Платформа
+      description: Где воспроизводится проблема?
+      options:
+        - Windows
+        - Android
+        - iOS
+        - Веб-версия / PWA
+        - Несколько платформ
+        - Другое
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: Версия Aiva
+      description: "Например, beta-0.6.a. Версию видно на экране входа или в окне обновления."
+      placeholder: beta-0.6.a
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Устройство и ОС
+      description: "Для Windows — версия системы; для Android/iOS — модель и версия ОС; для веб-версии — браузер."
+      placeholder: "Windows 11 / Android 15 / iOS 18 / Chrome 131"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      description: Опишите по порядку, что нужно сделать, чтобы проблема повторилась.
+      placeholder: |
+        1. Открыть ...
+        2. Нажать ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+      description: Что должно было произойти?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактическое поведение
+      description: Что произошло на самом деле?
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Скриншоты, видео и дополнительные сведения
+      description: При необходимости приложите файлы или опишите, как часто повторяется проблема. Убедитесь, что на них нет секретов и личных данных.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Проверка
+      options:
+        - label: Я проверил(а), что проблема воспроизводится на последней доступной версии Aiva.
+          required: true
+        - label: Я проверил(а), что не прикладываю пароли, админ-ключ, токены и личные данные.
+          required: true

@@ -1,0 +1,53 @@
+name: Предложение улучшения
+description: Идея новой функции или улучшения Aiva
+title: "[Идея] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за идею! Опишите задачу и предлагаемое решение — так проще понять, что именно нужно.
+
+        **Не указывайте здесь пароли, админ-ключ, токены и личные данные.**
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Где это нужно?
+      description: Можно выбрать несколько платформ.
+      multiple: true
+      options:
+        - Windows
+        - Android
+        - iOS
+        - Веб-версия / PWA
+        - Все платформы
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу это решит?
+      description: Что сейчас неудобно или чего не хватает?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Предлагаемое решение
+      description: Как должна работать новая функция или улучшение?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+      description: Есть ли другие способы решить задачу или похожие функции в других приложениях?
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительный контекст
+      description: Скриншоты, примеры, ссылки — если это поможет. Не прикладывайте секреты и личные данные.
+    validations:
+      required: false
