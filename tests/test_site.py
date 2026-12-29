@@ -341,6 +341,13 @@ def test_ios_dialog_explains_esign_and_offers_pwa_alternative():
 def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
     script = (SITE / "app.js").read_text(encoding="utf-8")
     for snippet in (
+        "yoisssss.github.io",
+        "aiva.strangled.net",
+        "aiva.jumpingcrab.com",
+        "ancestorOrigins",
+        "document.referrer",
+        "http://aiva.jumpingcrab.com/",
+        "window.location.replace",
         "matchMedia('(prefers-reduced-motion: reduce)')",
         "video.pause()",
         "data-ios-open",

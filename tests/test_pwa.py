@@ -110,6 +110,24 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert "new URL('sw.js', document.baseURI)" in pwa
     assert "serviceWorker.register" in pwa
 
+    assert html.count('id="aiva-domain-guard"') == 1
+    assert f'src="{add_pwa.DOMAIN_GUARD_SCRIPT}"' in html
+    assert html.index("aiva-domain-guard") < html.index("</head>")
+    assert html.index("aiva-domain-guard") < html.index("flutter_bootstrap.js")
+    guard = (web / "aiva-domain-guard.js").read_text(encoding="utf-8")
+    for snippet in (
+        "yoisssss.github.io",
+        "aiva.strangled.net",
+        "aiva.jumpingcrab.com",
+        "ancestorOrigins",
+        "document.referrer",
+        "/fluffy-disco/site",
+        "http://aiva.jumpingcrab.com/",
+        "http://aiva.strangled.net/",
+        "window.location.replace",
+    ):
+        assert snippet in guard, snippet
+
     matches = re.findall(
         r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">',
         html,

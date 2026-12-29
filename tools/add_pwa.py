@@ -39,6 +39,57 @@ REGISTER_TAG_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
+DOMAIN_GUARD_SCRIPT = "aiva-domain-guard.js"
+DOMAIN_GUARD_TAG = f'<script id="aiva-domain-guard" src="{DOMAIN_GUARD_SCRIPT}"></script>'
+DOMAIN_GUARD_TAG_RE = re.compile(
+    r'\s*<script\b[^>]*\bid=["\']aiva-domain-guard["\'][^>]*>\s*</script\s*>',
+    re.IGNORECASE | re.DOTALL,
+)
+
+# Проверка домена до запуска приложения: прямой заход на GitHub Pages
+# сбрасывается переходом на официальный домен, а фреймсет с разрешённых
+# доменов продолжает работать (внутри него страница всё ещё на github.io).
+DOMAIN_GUARD_SOURCE = """'use strict';
+
+(function () {
+  var GITHUB_PAGES_HOST = 'yoisssss.github.io';
+  var ALLOWED_FRAME_HOSTS = ['aiva.strangled.net', 'aiva.jumpingcrab.com'];
+
+  function hostOf(value) {
+    try {
+      return new URL(value, window.location.href).hostname.toLowerCase();
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function isInsideAllowedFrame() {
+    if (window.top === window.self) return false;
+    var checked = false;
+    try {
+      var ancestors = window.location.ancestorOrigins || [];
+      if (ancestors.length) {
+        checked = true;
+        for (var i = 0; i < ancestors.length; i++) {
+          if (ALLOWED_FRAME_HOSTS.indexOf(hostOf(ancestors[i])) !== -1) return true;
+        }
+      }
+    } catch (error) {}
+    if (!checked) {
+      var referrerHost = document.referrer ? hostOf(document.referrer) : '';
+      if (referrerHost) return ALLOWED_FRAME_HOSTS.indexOf(referrerHost) !== -1;
+    }
+    // Рамка без доступного родителя (старые мобильные браузеры): считаем, что
+    // это официальный фреймсет, чтобы не зациклить вложение страницы в себя.
+    return !checked;
+  }
+
+  if (hostOf(window.location.href) !== GITHUB_PAGES_HOST || isInsideAllowedFrame()) return;
+  var landing = window.location.pathname.indexOf('/fluffy-disco/site') === 0;
+  window.location.replace(landing ? 'http://aiva.jumpingcrab.com/' : 'http://aiva.strangled.net/');
+})();
+"""
+
 # Внешний same-origin скрипт: CSP не требует inline-исключений. Заодно
 # удаляет refresh token, который старые веб-сборки хранили в браузере.
 PWA_SCRIPT_SOURCE = """'use strict';
@@ -169,6 +220,13 @@ def ensure_service_worker_registration(html):
     return html.replace("</body>", f"  {REGISTER_TAG}\n</body>", 1)
 
 
+def ensure_domain_guard(html):
+    html = DOMAIN_GUARD_TAG_RE.sub("", html)
+    if "</head>" not in html:
+        raise SystemExit("Cannot inject domain guard: no closing </head> in index.html")
+    return html.replace("</head>", f"  {DOMAIN_GUARD_TAG}\n</head>", 1)
+
+
 def create_apple_touch_icon(web):
     source = next((web / path for path in APPLE_TOUCH_SOURCES if (web / path).is_file()), None)
     if source is None:
@@ -235,9 +293,11 @@ def process(root):
         html = insert_before_head_end(html, tag)
     html = ensure_apple_touch_icon_tag(html)
     html = ensure_service_worker_registration(html)
+    html = ensure_domain_guard(html)
     html = ensure_csp_meta(html)
     write_if_changed(index, html)
     write_if_changed(web / PWA_SCRIPT, PWA_SCRIPT_SOURCE)
+    write_if_changed(web / DOMAIN_GUARD_SCRIPT, DOMAIN_GUARD_SOURCE)
 
     icon_count = update_manifest(web)
     create_apple_touch_icon(web)
