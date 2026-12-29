@@ -933,14 +933,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_9():
+def test_current_release_version_is_beta_0_6_a():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.9"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.9"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.9"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.a"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.a"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.a"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.9 -> 0.6.9" in ios_workflow
+    assert "beta-0.6.a -> 0.6.10" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1168,8 +1168,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.9"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.9.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.a"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.10.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -2162,6 +2162,34 @@ def test_main_clients_render_voice_and_circle_messages_and_recorders():
         ):
             assert snippet in text, (name, snippet)
         assert "width=460, height=520" not in text
+
+
+def test_voice_and_circle_dialogs_close_through_managed_flet_stack():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert text.count("page.show_dialog(dialog)") == 2, name
+        assert "page.overlay.append(dialog)\n                dialog.open = True" not in text
+        start = text.index("def _close_overlay_dialog(dialog):")
+        helper = text[start:text.index("def _cancel_timer_task", start)]
+        assert 'was_open = bool(getattr(dialog, "open", False))' in helper
+        assert 'dialogs = getattr(page, "_dialogs", None)' in helper
+        assert "if dialogs is not None and dialog in dialogs.controls:" in helper
+        assert "dialog.update()" in helper
+        assert "overlay.remove(dialog)" in helper
+        assert helper.index("dialog.open = False") < helper.index("overlay.remove(dialog)")
+        circle = text.split("async def open_circle_recorder", 1)[1].split("def create_bubble", 1)[0]
+        for snippet in (
+            "async def close_circle_dialog",
+            "cancel_button = ghost_button(\"Отмена\"",
+            "async def retake_circle_recording",
+            "await close_circle_dialog()",
+            "await open_circle_recorder()",
+            "async def attach_circle_recording",
+            "_attach_circle_payload(payload)",
+            "page.show_dialog(dialog)",
+        ):
+            assert snippet in circle, (name, snippet)
 
 
 def test_web_voice_recording_reads_blob_only_for_web_with_pyodide_fetch():

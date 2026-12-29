@@ -178,7 +178,7 @@ async def _read_web_blob_bytes(blob_url):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.9"
+APP_VERSION = "beta-0.6.a"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -2987,19 +2987,32 @@ def main(page: ft.Page):
 
             def _close_overlay_dialog(dialog):
                 try:
+                    was_open = bool(getattr(dialog, "open", False))
                     dialog.open = False
+                    dialogs = getattr(page, "_dialogs", None)
+                    if dialogs is not None and dialog in dialogs.controls:
+                        if was_open:
+                            try:
+                                dialog.update()
+                            except Exception:
+                                page.update()
+                        return
                     overlay = getattr(page, "overlay", None)
                     if overlay is not None and dialog in overlay:
+                        try:
+                            page.update()
+                        except Exception:
+                            pass
                         try:
                             overlay.remove(dialog)
                         except Exception:
                             pass
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
                 except Exception as ex:
                     log.debug("dialog close: %s", ex)
-                try:
-                    page.update()
-                except Exception:
-                    pass
 
             def _cancel_timer_task(task):
                 if task is None:
@@ -3500,9 +3513,7 @@ def main(page: ft.Page):
                     except Exception as ex:
                         log.debug("voice timer: %s", ex)
 
-                page.overlay.append(dialog)
-                dialog.open = True
-                page.update()
+                page.show_dialog(dialog)
                 try:
                     timer_holder["task"] = asyncio.create_task(_voice_timer_loop())
                 except RuntimeError:
@@ -3695,9 +3706,7 @@ def main(page: ft.Page):
                     except Exception as ex:
                         log.debug("circle timer: %s", ex)
 
-                page.overlay.append(dialog)
-                dialog.open = True
-                page.update()
+                page.show_dialog(dialog)
                 try:
                     camera = ftc.Camera(width=preview_size, height=preview_size)
                     state["camera"] = camera
