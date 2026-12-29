@@ -275,9 +275,13 @@ def test_features_releases_and_footer_match_the_brief():
 
     assert by_title["Android"].attrs["href"] == LATEST + "messenger.apk"
     assert ".apk" in by_title["Android"].text()
-    assert by_title["Сайт"].attrs["href"] == WEB_APP_URL
-    assert "PWA" in by_title["Сайт"].text()
-    assert "aiva.strangled.net" in by_title["Сайт"].text()
+    web = by_title["Сайт"]
+    assert web.attrs["href"] == WEB_APP_URL
+    assert web.attrs.get("target") == "_blank"
+    rel = web.attrs.get("rel", "").split()
+    assert "noopener" in rel and "noreferrer" in rel
+    assert "PWA" in web.text()
+    assert "aiva.strangled.net" in web.text()
 
     all_text = root.text()
     assert "{{APP_VERSION}}" in all_text
