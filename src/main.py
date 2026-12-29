@@ -92,6 +92,7 @@ from aiva_core import (
     presence_payload,
     responsive_dialog_size,
     safe_file_name,
+    send_error_message,
     strip_auth_param,
     update_sha256_for_platform,
     utc_now_iso,
@@ -177,7 +178,7 @@ async def _read_web_blob_bytes(blob_url):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.6.8"
+APP_VERSION = "beta-0.6.9"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -4521,7 +4522,13 @@ def main(page: ft.Page):
                             data["file"] = dict(file_to_send)
                         if reply_to_send:
                             data["reply_to"] = reply_to_send
-                        await asyncio.to_thread(post_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json", data)
+                        res = await asyncio.to_thread(post_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json", data)
+                        if res.status_code != 200:
+                            log.warning("Отправка сообщения отклонена: HTTP %s", res.status_code)
+                            page.snack_bar = snack(send_error_message(res.status_code))
+                            page.snack_bar.open = True
+                            page.update()
+                            return
                         if (new_message.value or "") == raw_text:
                             new_message.value = ""
                         if reply_to_send is not None and reply_target == reply_to_send:

@@ -112,6 +112,7 @@ from aiva_core import (  # noqa: E402
     reply_preview,
     responsive_dialog_size,
     safe_file_name,
+    send_error_message,
     sha256_file_hex,
     sha256_hex,
     strip_auth_param,
@@ -936,19 +937,19 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_8():
+def test_current_release_version_is_beta_0_6_9():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.8"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.8"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.8"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.6.9"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.9"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.6.9"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.8 -> 0.6.8" in ios_workflow
+    assert "beta-0.6.9 -> 0.6.9" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.8" in ios_docs
-    assert "`beta-0.6.8` → `0.6.8`" in ios_docs
+    assert "CFBundleShortVersionString = 0.6.9" in ios_docs
+    assert "`beta-0.6.9` → `0.6.9`" in ios_docs
     assert "com.yoisss.aiva" in ios_docs
     assert "com.nonghyup.nheconomy.mdm" not in ios_docs
     assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
@@ -987,6 +988,25 @@ def test_main_clients_render_chat_instantly_and_send_without_cooldown():
         assert "merge_message_records(loaded_raw" in poll_source
         assert "newest_message_key(" in poll_source
     assert "asyncio.sleep(2)" not in web_poll
+
+
+def test_main_clients_check_send_status_and_keep_attachment_on_failure():
+    root = Path(__file__).resolve().parents[1] / "src"
+    native = (root / "main.py").read_text(encoding="utf-8")
+    web = (root / "main_web.py").read_text(encoding="utf-8")
+    cases = (
+        (native, "if res.status_code != 200:", "send_error_message(res.status_code)"),
+        (web, "if res.status != 200:", "send_error_message(res.status)"),
+    )
+    for source, status_check, error_call in cases:
+        send_body = source.split("async def do_send(e):", 1)[1].split("send_button.on_click", 1)[0]
+        assert status_check in send_body
+        assert error_call in send_body
+        assert "log.warning(" in send_body
+        assert "page.snack_bar.open = True" in send_body
+        check_pos = send_body.index(status_check)
+        assert send_body.index("page.update()", check_pos) < send_body.index("_reset_pending_image()", check_pos)
+        assert send_body.index("return", check_pos) < send_body.index("_reset_pending_image()", check_pos)
 
 
 def test_notifications_poll_only_new_message_keys():
@@ -1099,7 +1119,7 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.8",
+        "beta-0.6.9",
         "портатив",
         "SmartScreen",
         "WINDOWS_CERTIFICATE_BASE64",
@@ -1160,8 +1180,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.8"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.8.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.9"
+    assert cmd[cmd.index("--file-version") + 1] == "0.6.9.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1562,6 +1582,19 @@ def test_firebase_auth_error_message_is_friendly_and_hides_codes():
     msg = firebase_auth_error_message("SOMETHING_UNEXPECTED")
     assert "SOMETHING_UNEXPECTED" not in msg
     assert msg
+
+
+def test_send_error_message_is_friendly_and_status_specific():
+    msg_403 = send_error_message(403)
+    assert "403" not in msg_403
+    assert "сервер отклонил запрос" in msg_403
+    assert "обновите приложение" in msg_403.lower()
+    assert "войдите заново" in send_error_message(401).lower()
+    assert "много сообщений" in send_error_message(429).lower()
+    assert "временно недоступен" in send_error_message(503).lower()
+    assert "код 418" in send_error_message(418)
+    assert "интернет" in send_error_message(None).lower()
+    assert "интернет" in send_error_message("bad").lower()
 
 
 def test_db_url_validation_and_auth_param_stripping():
