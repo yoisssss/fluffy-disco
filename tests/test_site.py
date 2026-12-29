@@ -12,9 +12,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-SITE_URL = "http://aiva.strangled.net/"
-WEB_APP_URL = "http://aiva.strangled.net/"
 PAGES_LANDING_URL = "https://yoisssss.github.io/fluffy-disco/site/"
+SITE_URL = PAGES_LANDING_URL
+WEB_APP_URL = "https://yoisssss.github.io/fluffy-disco/"
 LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
 LANDING_CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
@@ -132,8 +132,7 @@ def test_landing_page_structure_assets_and_metadata():
     csp = root.find("meta", http_equiv="Content-Security-Policy")
     assert csp.attrs["content"] == LANDING_CSP
     assert root.find("meta", name="referrer").attrs["content"] == "strict-origin-when-cross-origin"
-    # og:image must stay on the direct GitHub Pages asset URL: the custom
-    # domain currently frames the app and returns frameset HTML for paths.
+    # Social previews use the direct GitHub Pages HTTPS asset URL.
     assert root.find("meta", property="og:image").attrs["content"] == (
         PAGES_LANDING_URL + "assets/blackhole-poster.jpg"
     )
@@ -151,7 +150,6 @@ def test_landing_page_structure_assets_and_metadata():
     paths = {
         "styles.css": None,
         "app.js": None,
-        "domain-guard.js": None,
         "assets/blackhole.mp4": 700_000,
         "assets/blackhole-mobile.mp4": 450_000,
         "assets/blackhole-poster.jpg": 10_000,
@@ -205,21 +203,9 @@ def test_landing_page_structure_assets_and_metadata():
     # No inline scripts or event handlers: all behaviour lives in external scripts.
     assert not root.find_all("script", src=None)
     script_srcs = [node.attrs.get("src") for node in root.find_all("script")]
-    assert script_srcs[0] == "domain-guard.js"
-    assert root.find_all("script")[0].attrs.get("defer") is None
-    assert script_srcs[-1] == "app.js"
-    assert html.index("domain-guard.js") < html.index("styles.css")
-    guard = (SITE / "domain-guard.js").read_text(encoding="utf-8")
-    for snippet in (
-        "yoisssss.github.io",
-        "aiva.strangled.net",
-        "aiva.jumpingcrab.com",
-        "ancestorOrigins",
-        "document.referrer",
-        "http://aiva.jumpingcrab.com/",
-        "window.location.replace",
-    ):
-        assert snippet in guard, snippet
+    assert script_srcs == ["app.js"]
+    assert not (SITE / "domain-guard.js").exists()
+    assert "domain-guard.js" not in html
     for node in root.descendants():
         assert not any(name.startswith("on") for name in node.attrs), node.tag
 
@@ -298,7 +284,8 @@ def test_features_releases_and_footer_match_the_brief():
     rel = web.attrs.get("rel", "").split()
     assert "noopener" in rel and "noreferrer" in rel
     assert "PWA" in web.text()
-    assert "aiva.strangled.net" in web.text()
+    assert "HTTPS" in web.text()
+    assert "aiva.strangled.net" not in web.text()
 
     all_text = root.text()
     assert "{{APP_VERSION}}" in all_text
@@ -357,14 +344,15 @@ def test_ios_dialog_explains_esign_and_offers_pwa_alternative():
 
 def test_site_script_and_styles_cover_dialog_accessibility_and_motion():
     script = (SITE / "app.js").read_text(encoding="utf-8")
-    for snippet in (
-        "yoisssss.github.io",
+    for forbidden in (
         "aiva.strangled.net",
         "aiva.jumpingcrab.com",
         "ancestorOrigins",
         "document.referrer",
-        "http://aiva.jumpingcrab.com/",
         "window.location.replace",
+    ):
+        assert forbidden not in script, forbidden
+    for snippet in (
         "matchMedia('(prefers-reduced-motion: reduce)')",
         "video.pause()",
         "data-ios-open",
@@ -455,7 +443,7 @@ def load_prepare_site():
 def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
     prepare_site = load_prepare_site()
     version = prepare_site.read_pyproject_version(ROOT / "pyproject.toml")
-    assert version == "beta-0.7.0"
+    assert version == "beta-0.7.1"
 
     site_dir = tmp_path / "site"
     site_dir.mkdir()
@@ -479,7 +467,7 @@ def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
     payload = prepare_site.prepare_site(site_dir, version, "v200", loaded)
     html = (site_dir / "index.html").read_text(encoding="utf-8")
     assert "{{" not in html
-    assert "beta-0.7.0" in html
+    assert "beta-0.7.1" in html
     assert "v200" in html
     assert "a" * 64 in html and "b" * 64 in html and "c" * 64 in html
     assert html.count("beta-0.4.2") == 0
@@ -487,7 +475,7 @@ def test_prepare_site_injects_pyproject_version_tag_and_sha256(tmp_path):
 
     generated = json.loads((site_dir / "releases.json").read_text(encoding="utf-8"))
     assert generated == payload
-    assert generated["version"] == "beta-0.7.0"
+    assert generated["version"] == "beta-0.7.1"
     assert generated["tag"] == "v200"
     assert generated["downloads"]["windows"]["sha256"] == "a" * 64
     assert generated["downloads"]["android"]["url"] == LATEST + "messenger.apk"
@@ -502,7 +490,7 @@ def test_prepare_site_handles_missing_release_hashes_and_rejects_bad_tag(tmp_pat
         (SITE / "index.html").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
-    payload = prepare_site.prepare_site(site_dir, "beta-0.7.0", "", {})
+    payload = prepare_site.prepare_site(site_dir, "beta-0.7.1", "", {})
     html = (site_dir / "index.html").read_text(encoding="utf-8")
     assert "{{" not in html
     assert "не опубликован" in html
@@ -510,4 +498,4 @@ def test_prepare_site_handles_missing_release_hashes_and_rejects_bad_tag(tmp_pat
     assert payload["tag"] is None
     assert payload["downloads"]["windows"]["sha256"] is None
     with pytest.raises(SystemExit):
-        prepare_site.prepare_site(site_dir, "beta-0.7.0", "<script>", {})
+        prepare_site.prepare_site(site_dir, "beta-0.7.1", "<script>", {})

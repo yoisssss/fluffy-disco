@@ -981,14 +981,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_7_0():
+def test_current_release_version_is_beta_0_7_1():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.7.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.0"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.7.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.7.0 -> 0.7.0" in ios_workflow
+    assert "beta-0.7.1 -> 0.7.1" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1216,8 +1216,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.0"
-    assert cmd[cmd.index("--file-version") + 1] == "0.7.0.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.1"
+    assert cmd[cmd.index("--file-version") + 1] == "0.7.1.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -2158,16 +2158,23 @@ def test_main_clients_render_voice_and_circle_messages_and_recorders():
             "await audio.resume()",
             "await stop_all_voice_playback()",
             "ftar.AudioRecorder()",
-            "AudioRecorderConfiguration(encoder=encoder)",
-            "encoder = ftar.AudioEncoder.OPUS if page.web else ftar.AudioEncoder.AACLC",
-            "output_path=None if page.web else temp_path",
+            "configuration=ftar.AudioRecorderConfiguration(encoder=ftar.AudioEncoder.AACLC)",
+            "output_path=temp_path",
             "await audio_recorder.start_recording(",
             "await audio_recorder.stop_recording()",
             "await audio_recorder.cancel_recording()",
-            "async def _read_web_blob_bytes",
-            "response = await js.fetch(blob_url)",
-            "bytes(js.Uint8Array.new(buffer).to_py())",
-            "raw_bytes = await _read_web_blob_bytes(result)",
+            'await _web_media_start("voice")',
+            'await _web_media_start("circle")',
+            'await _web_media_stop("voice")',
+            'await _web_media_stop("circle")',
+            '_web_media_cancel("voice")',
+            '_web_media_cancel("circle")',
+            '_web_media_is_active("voice")',
+            '_web_media_is_active("circle")',
+            "_web_media_snapshot()",
+            "_web_media_error_message(",
+            "VOICE_MIME_EXTENSIONS",
+            "VIDEO_MIME_EXTENSIONS",
             "ftc.Camera(",
             "getattr(page, \"platform\", None) in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)",
             "await camera.get_available_cameras()",
@@ -2241,19 +2248,53 @@ def test_voice_and_circle_dialogs_close_through_managed_flet_stack():
             assert snippet in circle, (name, snippet)
 
 
-def test_web_voice_recording_reads_blob_only_for_web_with_pyodide_fetch():
-    root = Path(__file__).resolve().parents[1]
-    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
-    helper_start = web.index("async def _read_web_blob_bytes(blob_url):")
-    helper_end = web.index("API_KEY = ", helper_start)
-    helper = web[helper_start:helper_end]
-    assert "import js" in helper
-    assert "await js.fetch(blob_url)" in helper
-    assert "await response.arrayBuffer()" in helper
-    assert "bytes(js.Uint8Array.new(buffer).to_py())" in helper
-    assert helper.index("async def _read_web_blob_bytes") < web.index("def main(page: ft.Page):")
-    record_idx = web.index("raw_bytes = await _read_web_blob_bytes(result)")
-    assert "if page.web:" in web[record_idx - 400:record_idx]
-    native = (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert "tempfile.mkstemp(prefix=\"aiva_voice_\", suffix=\".m4a\")" in native
-    assert "with open(read_path, \"rb\") as fh:" in native
+def test_web_recording_uses_browser_media_helper_in_both_clients():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        helper_start = text.index("def _web_media_api():")
+        helper_end = text.index("API_KEY = ", helper_start)
+        helper = text[helper_start:helper_end]
+        for snippet in (
+            "def _web_media_api():",
+            "def _web_media_supported():",
+            "def _web_media_is_active(kind):",
+            "async def _web_media_start(kind):",
+            "async def _web_media_stop(kind):",
+            "def _web_media_cancel(kind):",
+            "def _web_media_snapshot():",
+            "def _web_media_error_message(ex, fallback):",
+            "import js",
+            'getattr(js, "AivaMedia", None)',
+            "await api.start(kind)",
+            "await api.stop(kind)",
+            "raw = bytes(result.bytes.to_py())",
+            "base64.b64decode(str(encoded), validate=True)",
+            "insecure: secure media context required",
+        ):
+            assert snippet in helper, (name, snippet)
+        assert helper_start < text.index("def main(page: ft.Page):"), name
+        assert "js.fetch(blob_url)" not in text, name
+        assert "_read_web_blob_bytes" not in text, name
+
+        voice = text.split("async def open_voice_recorder", 1)[1].split(
+            "async def open_circle_recorder", 1
+        )[0]
+        assert voice.index("if not _web_media_supported():") < voice.index("page.show_dialog(dialog)")
+        assert voice.index('await _web_media_start("voice")') < voice.index("page.show_dialog(dialog)")
+        assert 'await _web_media_stop("voice")' in voice
+        assert 'voice_ext = VOICE_MIME_EXTENSIONS.get(voice_mime, "webm")' in voice
+        assert "ftar.AudioRecorderConfiguration(encoder=ftar.AudioEncoder.AACLC)" in voice
+        assert "output_path=temp_path" in voice
+        assert 'tempfile.mkstemp(prefix="aiva_voice_", suffix=".m4a")' in voice
+
+        circle = text.split("async def open_circle_recorder", 1)[1].split(
+            "def create_bubble", 1
+        )[0]
+        assert circle.index("if not _web_media_supported():") < circle.index("page.show_dialog(dialog)")
+        assert circle.index('await _web_media_start("circle")') < circle.index("page.show_dialog(dialog)")
+        assert 'await _web_media_stop("circle")' in circle
+        assert 'ext = VIDEO_MIME_EXTENSIONS.get(circle_mime, "webm")' in circle
+        assert "await camera.start_video_recording()" in circle
+        assert "await camera.stop_video_recording()" in circle
+        assert "ftc.detect_video_extension(raw)" in circle

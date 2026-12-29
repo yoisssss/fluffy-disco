@@ -27,8 +27,8 @@ body:
     id: app_version
     attributes:
       label: Версия Aiva
-      description: "Например, beta-0.7.0. Версию видно на экране входа или в окне обновления."
-      placeholder: beta-0.7.0
+      description: "Например, beta-0.7.1. Версию видно на экране входа или в окне обновления."
+      placeholder: beta-0.7.1
     validations:
       required: true
   - type: input

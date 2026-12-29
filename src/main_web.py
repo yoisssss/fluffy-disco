@@ -5,6 +5,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 import flet as ft
 import datetime
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -26,7 +27,9 @@ from aiva_core import (
     STICKERS,
     STICKER_TEXT_FALLBACK,
     VIDEO_EXTENSION_MIMES,
+    VIDEO_MIME_EXTENSIONS,
     VIDEO_TEXT_FALLBACK,
+    VOICE_MIME_EXTENSIONS,
     VOICE_TEXT_FALLBACK,
     admin_session_payload,
     circle_download_data,
@@ -145,19 +148,106 @@ except Exception:
     ftph = None
 
 
-async def _read_web_blob_bytes(blob_url):
-    """Читает байты Blob URL, который возвращает запись на web (Pyodide)."""
-    import js  # type: ignore[import-not-found]
+def _web_media_api():
+    """Возвращает JS-мост записи медиа на web (Pyodide), если он загружен."""
+    try:
+        import js  # type: ignore[import-not-found]
+    except Exception:
+        return None
+    try:
+        api = getattr(js, "AivaMedia", None)
+    except Exception:
+        api = None
+    if api is None:
+        try:
+            api = getattr(js.window, "AivaMedia", None)
+        except Exception:
+            api = None
+    return api
 
-    response = await js.fetch(blob_url)
-    buffer = await response.arrayBuffer()
-    return bytes(js.Uint8Array.new(buffer).to_py())
+
+def _web_media_supported():
+    api = _web_media_api()
+    if api is None:
+        return False
+    try:
+        return bool(api.isSupported())
+    except Exception:
+        return False
+
+
+def _web_media_is_active(kind):
+    api = _web_media_api()
+    if api is None:
+        return False
+    try:
+        return bool(api.isActive(kind))
+    except Exception:
+        return False
+
+
+async def _web_media_start(kind):
+    """Запускает запись голосового или кружка через MediaRecorder в браузере."""
+    if not _web_media_supported():
+        raise RuntimeError("insecure: secure media context required")
+    api = _web_media_api()
+    await api.start(kind)
+
+
+async def _web_media_stop(kind):
+    """Останавливает запись и возвращает (байты, MIME-тип)."""
+    api = _web_media_api()
+    if api is None:
+        raise RuntimeError("unsupported: media api missing")
+    result = await api.stop(kind)
+    raw = bytes(result.bytes.to_py())
+    try:
+        mime = str(result.mime or "")
+    except Exception:
+        mime = ""
+    return raw, mime
+
+
+def _web_media_cancel(kind):
+    api = _web_media_api()
+    if api is None:
+        return
+    try:
+        api.cancel(kind)
+    except Exception as ex:
+        log.debug("web media cancel: %s", ex)
+
+
+def _web_media_snapshot():
+    api = _web_media_api()
+    if api is None:
+        return b""
+    try:
+        encoded = api.snapshot()
+        return base64.b64decode(str(encoded), validate=True) if encoded else b""
+    except Exception:
+        return b""
+
+
+def _web_media_error_message(ex, fallback):
+    text = str(ex or "").lower()
+    if "insecure" in text or "secure context" in text or "media api missing" in text:
+        return "Запись работает только в защищённой HTTPS-версии Aiva."
+    if "permission" in text or "notallowed" in text:
+        return "Браузер не дал доступ к микрофону или камере. Разрешите его в настройках сайта."
+    if "notfound" in text:
+        return "Микрофон или камера не найдены."
+    if "busy" in text or "notreadable" in text:
+        return "Микрофон или камера заняты другим приложением."
+    if "unsupported" in text or "notsupported" in text:
+        return "Браузер не поддерживает запись с микрофона или камеры."
+    return fallback
 
 
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.7.0"
+APP_VERSION = "beta-0.7.1"
 WEB_UPDATE_URL = "https://yoisssss.github.io/fluffy-disco/"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
@@ -2207,6 +2297,8 @@ def main(page: ft.Page):
                     pass
 
             async def _ensure_media_permission(kind):
+                if page.web:
+                    return _web_media_supported()
                 if not page.web and permission_handler is not None and ftph is not None:
                     perm = ftph.Permission.CAMERA if kind == "camera" else ftph.Permission.MICROPHONE
                     try:
@@ -2399,8 +2491,6 @@ def main(page: ft.Page):
             def _circle_recording_supported():
                 if ftc is None:
                     return False
-                if page.web:
-                    return True
                 return getattr(page, "platform", None) in (ft.PagePlatform.ANDROID, ft.PagePlatform.IOS)
 
             def _attach_circle_payload(payload):
@@ -2469,20 +2559,34 @@ def main(page: ft.Page):
                 _attach_circle_payload(payload)
 
             async def open_voice_recorder(e=None):
-                if audio_recorder is None or ftar is None:
-                    _show_media_snack("Запись голосовых сообщений недоступна на этом устройстве.")
-                    return
                 chat_id = active_chat_id
                 if not chat_id:
                     return
-                if not await _ensure_media_permission("microphone"):
-                    _show_media_snack("Нужно разрешение на использование микрофона.")
-                    return
-                if active_chat_id != chat_id:
-                    return
-                p = palette(page.theme_mode == ft.ThemeMode.DARK)
+                recording_via_web = bool(page.web)
                 temp_path = ""
-                if not page.web:
+                if recording_via_web:
+                    if not _web_media_supported():
+                        _show_media_snack(
+                            "Запись голосовых работает только в защищённой HTTPS-версии Aiva."
+                        )
+                        return
+                    try:
+                        await _web_media_start("voice")
+                    except Exception as ex:
+                        log.warning("web voice record start: %s", ex)
+                        _show_media_snack(
+                            _web_media_error_message(
+                                ex, "Не удалось начать запись. Проверьте микрофон и разрешения."
+                            )
+                        )
+                        return
+                else:
+                    if audio_recorder is None or ftar is None:
+                        _show_media_snack("Запись голосовых сообщений недоступна на этом устройстве.")
+                        return
+                    if not await _ensure_media_permission("microphone"):
+                        _show_media_snack("Нужно разрешение на использование микрофона.")
+                        return
                     try:
                         fd, temp_path = tempfile.mkstemp(prefix="aiva_voice_", suffix=".m4a")
                         os.close(fd)
@@ -2490,19 +2594,29 @@ def main(page: ft.Page):
                         log.warning("voice temp: %s", ex)
                         _show_media_snack("Не удалось подготовить запись голосового.")
                         return
-                encoder = ftar.AudioEncoder.OPUS if page.web else ftar.AudioEncoder.AACLC
-                try:
-                    started = await audio_recorder.start_recording(
-                        output_path=None if page.web else temp_path,
-                        configuration=ftar.AudioRecorderConfiguration(encoder=encoder),
-                    )
-                    if started is False:
-                        raise RuntimeError("recorder did not start")
-                except Exception as ex:
-                    log.warning("voice record start: %s", ex)
+                    try:
+                        started = await audio_recorder.start_recording(
+                            output_path=temp_path,
+                            configuration=ftar.AudioRecorderConfiguration(encoder=ftar.AudioEncoder.AACLC),
+                        )
+                        if started is False:
+                            raise RuntimeError("recorder did not start")
+                    except Exception as ex:
+                        log.warning("voice record start: %s", ex)
+                        _remove_file_quiet(temp_path)
+                        _show_media_snack("Не удалось начать запись. Проверьте микрофон и разрешения.")
+                        return
+                if active_chat_id != chat_id:
+                    if recording_via_web:
+                        _web_media_cancel("voice")
+                    elif audio_recorder is not None:
+                        try:
+                            await audio_recorder.cancel_recording()
+                        except Exception as ex:
+                            log.debug("voice cancel after start: %s", ex)
                     _remove_file_quiet(temp_path)
-                    _show_media_snack("Не удалось начать запись. Проверьте микрофон и разрешения.")
                     return
+                p = palette(page.theme_mode == ft.ThemeMode.DARK)
                 recording = True
                 stopping = False
                 started_at = time.monotonic()
@@ -2546,9 +2660,14 @@ def main(page: ft.Page):
                         recording = False
                         stopping = True
                         try:
-                            await audio_recorder.cancel_recording()
+                            if recording_via_web:
+                                _web_media_cancel("voice")
+                            else:
+                                await audio_recorder.cancel_recording()
                         except Exception as ex:
                             log.debug("voice cancel: %s", ex)
+                    if recording_via_web:
+                        _web_media_cancel("voice")
                     _remove_file_quiet(temp_path)
                     _close_overlay_dialog(dialog)
 
@@ -2561,19 +2680,26 @@ def main(page: ft.Page):
                     _cancel_timer_task(timer_holder.get("task"))
                     timer_holder["task"] = None
                     result = None
-                    try:
-                        result = await audio_recorder.stop_recording()
-                    except Exception as ex:
-                        log.warning("voice record stop: %s", ex)
-                    duration_ms = int(round((time.monotonic() - started_at) * 1000))
-                    duration_ms = max(1, min(MEDIA_DURATION_MAX_MS, duration_ms))
                     raw_bytes = b""
                     voice_name, voice_mime = "aiva_voice.webm", "audio/webm"
-                    try:
-                        if page.web:
-                            if isinstance(result, str) and result:
-                                raw_bytes = await _read_web_blob_bytes(result)
-                        else:
+                    save_error = None
+                    if recording_via_web:
+                        try:
+                            raw_bytes, recorded_mime = await _web_media_stop("voice")
+                            if recorded_mime:
+                                voice_mime = recorded_mime
+                                voice_ext = VOICE_MIME_EXTENSIONS.get(voice_mime, "webm")
+                                voice_name = f"aiva_voice.{voice_ext}"
+                        except Exception as ex:
+                            log.warning("web voice record stop: %s", ex)
+                            save_error = ex
+                            _web_media_cancel("voice")
+                    else:
+                        try:
+                            result = await audio_recorder.stop_recording()
+                        except Exception as ex:
+                            log.warning("voice record stop: %s", ex)
+                        try:
                             read_path = result if isinstance(result, str) and result else temp_path
                             if read_path and os.path.isfile(read_path):
                                 def _read_recorded_voice():
@@ -2581,8 +2707,10 @@ def main(page: ft.Page):
                                         return fh.read()
                                 raw_bytes = _read_recorded_voice()
                                 voice_name, voice_mime = "aiva_voice.m4a", "audio/mp4"
-                    except Exception as ex:
-                        log.warning("voice read: %s", ex)
+                        except Exception as ex:
+                            log.warning("voice read: %s", ex)
+                    duration_ms = int(round((time.monotonic() - started_at) * 1000))
+                    duration_ms = max(1, min(MEDIA_DURATION_MAX_MS, duration_ms))
                     _remove_file_quiet(temp_path)
                     stopping = False
                     if closed_holder["closed"] or active_chat_id != chat_id:
@@ -2598,7 +2726,12 @@ def main(page: ft.Page):
                             payload = None
                     if payload is None:
                         _close_overlay_dialog(dialog)
-                        _show_media_snack("Не удалось сохранить голосовое сообщение. Попробуйте ещё раз.")
+                        _show_media_snack(
+                            _web_media_error_message(
+                                save_error,
+                                "Не удалось сохранить голосовое сообщение. Попробуйте ещё раз.",
+                            )
+                        )
                         return
                     payload_holder["voice"] = payload
                     timer_text.value = format_media_duration(payload["duration"])
@@ -2662,6 +2795,9 @@ def main(page: ft.Page):
                             if active_chat_id != chat_id:
                                 await cancel_voice_recording()
                                 return
+                            if recording_via_web and not _web_media_is_active("voice"):
+                                await stop_voice_recording()
+                                return
                             elapsed = int(round((time.monotonic() - started_at) * 1000))
                             elapsed = min(elapsed, MEDIA_DURATION_MAX_MS)
                             timer_text.value = format_media_duration(elapsed)
@@ -2688,17 +2824,37 @@ def main(page: ft.Page):
             async def open_circle_recorder(e=None):
                 if not active_chat_id:
                     return
-                if not _circle_recording_supported():
-                    await pick_circle_file()
-                    return
                 chat_id = active_chat_id
-                if not await _ensure_media_permission("camera"):
-                    _show_media_snack("Нужно разрешение на использование камеры.")
-                    return
-                if not await _ensure_media_permission("microphone"):
-                    _show_media_snack("Нужно разрешение на использование микрофона.")
-                    return
+                recording_via_web = bool(page.web)
+                if recording_via_web:
+                    if not _web_media_supported():
+                        _show_media_snack(
+                            "Запись кружков работает только в защищённой HTTPS-версии Aiva."
+                        )
+                        return
+                    try:
+                        await _web_media_start("circle")
+                    except Exception as ex:
+                        log.warning("web circle record start: %s", ex)
+                        _show_media_snack(
+                            _web_media_error_message(
+                                ex, "Не удалось запустить камеру. Проверьте разрешения."
+                            )
+                        )
+                        return
+                else:
+                    if not _circle_recording_supported():
+                        await pick_circle_file()
+                        return
+                    if not await _ensure_media_permission("camera"):
+                        _show_media_snack("Нужно разрешение на использование камеры.")
+                        return
+                    if not await _ensure_media_permission("microphone"):
+                        _show_media_snack("Нужно разрешение на использование микрофона.")
+                        return
                 if not chat_id or active_chat_id != chat_id:
+                    if recording_via_web:
+                        _web_media_cancel("circle")
                     return
                 p = palette(page.theme_mode == ft.ThemeMode.DARK)
                 dialog_w, _dialog_h = responsive_dialog_size(page.width, page.height)
@@ -2743,6 +2899,7 @@ def main(page: ft.Page):
                     "timer": None,
                     "payload": None,
                     "camera": None,
+                    "preview_image": None,
                 }
 
                 async def close_circle_dialog(e=None):
@@ -2752,12 +2909,15 @@ def main(page: ft.Page):
                     state["timer"] = None
                     was_recording = state.get("recording")
                     state["recording"] = False
-                    if was_recording and camera is not None:
+                    if recording_via_web:
+                        _web_media_cancel("circle")
+                    elif was_recording and camera is not None:
                         try:
                             await camera.stop_video_recording()
                         except Exception as ex:
                             log.debug("circle stop on close: %s", ex)
                     state["camera"] = None
+                    state["preview_image"] = None
                     try:
                         camera_slot.content = None
                     except Exception:
@@ -2773,11 +2933,21 @@ def main(page: ft.Page):
                     _cancel_timer_task(state.get("timer"))
                     state["timer"] = None
                     raw = b""
-                    try:
-                        if camera is not None:
-                            raw = await camera.stop_video_recording()
-                    except Exception as ex:
-                        log.warning("circle record stop: %s", ex)
+                    recorded_mime = ""
+                    stop_error = None
+                    if recording_via_web:
+                        try:
+                            raw, recorded_mime = await _web_media_stop("circle")
+                        except Exception as ex:
+                            log.warning("web circle record stop: %s", ex)
+                            stop_error = ex
+                            _web_media_cancel("circle")
+                    else:
+                        try:
+                            if camera is not None:
+                                raw = await camera.stop_video_recording()
+                        except Exception as ex:
+                            log.warning("circle record stop: %s", ex)
                     duration_ms = int(round((time.monotonic() - state["started_at"]) * 1000))
                     duration_ms = max(1, min(MEDIA_DURATION_MAX_MS, duration_ms))
                     state["stopping"] = False
@@ -2786,10 +2956,21 @@ def main(page: ft.Page):
                     payload = None
                     if raw:
                         try:
-                            ext = ftc.detect_video_extension(raw) if ftc is not None else "mp4"
-                            if not ext or ext == "bin":
-                                ext = "mp4"
-                            circle_mime = VIDEO_EXTENSION_MIMES.get(ext) or guess_video_mime(f"aiva_circle.{ext}", None)
+                            if recording_via_web:
+                                circle_mime = recorded_mime or "video/webm"
+                                ext = VIDEO_MIME_EXTENSIONS.get(circle_mime, "webm")
+                                if not ext or ext == "bin":
+                                    ext = "webm"
+                                circle_mime = VIDEO_EXTENSION_MIMES.get(ext) or guess_video_mime(
+                                    f"aiva_circle.{ext}", circle_mime
+                                )
+                            else:
+                                ext = ftc.detect_video_extension(raw) if ftc is not None else "mp4"
+                                if not ext or ext == "bin":
+                                    ext = "mp4"
+                                circle_mime = VIDEO_EXTENSION_MIMES.get(ext) or guess_video_mime(
+                                    f"aiva_circle.{ext}", None
+                                )
                             name = f"aiva_circle_{int(time.time())}.{ext}"
                             payload = make_circle_payload(
                                 raw, name, circle_mime, duration_ms,
@@ -2799,9 +2980,15 @@ def main(page: ft.Page):
                             payload = None
                     if payload is None:
                         await close_circle_dialog()
-                        _show_media_snack("Не удалось сохранить видеосообщение. Попробуйте ещё раз.")
+                        _show_media_snack(
+                            _web_media_error_message(
+                                stop_error,
+                                "Не удалось сохранить видеосообщение. Попробуйте ещё раз.",
+                            )
+                        )
                         return
                     state["payload"] = payload
+                    state["preview_image"] = None
                     camera_slot.content = _build_circle_view(payload, preview_size)
                     timer_text.value = format_media_duration(payload["duration"])
                     progress_bar.value = 0
@@ -2850,15 +3037,38 @@ def main(page: ft.Page):
                 dialog.on_dismiss = lambda e: page.run_task(close_circle_dialog, e)
 
                 async def _circle_timer_loop():
+                    last_preview_at = 0.0
                     try:
                         while state["recording"]:
                             if active_chat_id != chat_id:
                                 await close_circle_dialog()
                                 return
+                            if recording_via_web and not _web_media_is_active("circle"):
+                                await stop_circle_recording()
+                                return
                             elapsed = int(round((time.monotonic() - state["started_at"]) * 1000))
                             elapsed = min(elapsed, MEDIA_DURATION_MAX_MS)
                             timer_text.value = format_media_duration(elapsed)
                             progress_bar.value = min(1.0, elapsed / MEDIA_DURATION_MAX_MS)
+                            if recording_via_web:
+                                now = time.monotonic()
+                                if now - last_preview_at >= 0.4:
+                                    last_preview_at = now
+                                    frame = _web_media_snapshot()
+                                    if frame:
+                                        image = state.get("preview_image")
+                                        if image is None:
+                                            image = ft.Image(
+                                                src=frame,
+                                                width=preview_size,
+                                                height=preview_size,
+                                                fit=ft.BoxFit.COVER,
+                                                gapless_playback=True,
+                                            )
+                                            state["preview_image"] = image
+                                            camera_slot.content = image
+                                        else:
+                                            image.src = frame
                             try:
                                 page.update()
                             except Exception:
@@ -2873,6 +3083,24 @@ def main(page: ft.Page):
                         log.debug("circle timer: %s", ex)
 
                 page.show_dialog(dialog)
+                if recording_via_web:
+                    state["recording"] = True
+                    state["started_at"] = time.monotonic()
+                    timer_text.value = "0:00"
+                    progress_bar.value = 0
+                    status_text.value = "Идёт запись кружка…"
+                    record_button.content.value = "Остановить"
+                    record_button.icon = ft.Icons.STOP
+                    record_button.disabled = False
+                    try:
+                        page.update()
+                    except Exception:
+                        pass
+                    try:
+                        state["timer"] = asyncio.create_task(_circle_timer_loop())
+                    except RuntimeError:
+                        state["timer"] = page.run_task(_circle_timer_loop)
+                    return
                 try:
                     camera = ftc.Camera(width=preview_size, height=preview_size)
                     state["camera"] = camera

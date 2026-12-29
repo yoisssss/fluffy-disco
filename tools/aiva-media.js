@@ -1,0 +1,337 @@
+'use strict';
+
+(function () {
+  var AUDIO_MIME_TYPES = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  var VIDEO_MIME_TYPES = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4',
+  ];
+  var FALLBACK_MIME = {
+    voice: 'audio/webm',
+    circle: 'video/webm',
+  };
+  var session = null;
+  var previewCanvas = null;
+
+  function secureContextAvailable() {
+    return Boolean(
+      window.isSecureContext &&
+      navigator.mediaDevices &&
+      typeof navigator.mediaDevices.getUserMedia === 'function' &&
+      typeof window.MediaRecorder === 'function'
+    );
+  }
+
+  function makeError(code, detail) {
+    var suffix = detail ? ': ' + detail : '';
+    var error = new Error(code + suffix);
+    error.aivaCode = code;
+    return error;
+  }
+
+  function describeError(error) {
+    return (error && (error.message || error.name)) || 'unknown';
+  }
+
+  function classifyMediaError(error) {
+    var name = error && error.name;
+    if (!secureContextAvailable()) return 'insecure';
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+      return 'permission';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+      return 'notfound';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError' || name === 'AbortError') {
+      return 'busy';
+    }
+    if (name === 'NotSupportedError' || name === 'TypeError') return 'unsupported';
+    return 'failed';
+  }
+
+  function normalizeMime(value, kind) {
+    var base = String(value || '').split(';')[0].trim().toLowerCase();
+    if (base) return base;
+    return FALLBACK_MIME[kind] || '';
+  }
+
+  function pickMime(kind) {
+    var candidates = kind === 'circle' ? VIDEO_MIME_TYPES : AUDIO_MIME_TYPES;
+    for (var i = 0; i < candidates.length; i += 1) {
+      try {
+        if (window.MediaRecorder.isTypeSupported(candidates[i])) return candidates[i];
+      } catch (error) {}
+    }
+    return '';
+  }
+
+  function detachPreview(current) {
+    var video = current && current.video;
+    if (!video) return;
+    try {
+      video.pause();
+    } catch (error) {}
+    try {
+      video.srcObject = null;
+    } catch (error) {}
+    try {
+      if (video.parentNode) video.parentNode.removeChild(video);
+    } catch (error) {}
+    current.video = null;
+  }
+
+  function stopStream(stream) {
+    if (!stream) return;
+    try {
+      var tracks = stream.getTracks();
+      for (var i = 0; i < tracks.length; i += 1) {
+        try {
+          tracks[i].stop();
+        } catch (error) {}
+      }
+    } catch (error) {}
+  }
+
+  function clearRecorderHandlers(recorder) {
+    if (!recorder) return;
+    try {
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
+    } catch (error) {}
+  }
+
+  function readBlobBytes(blob) {
+    if (typeof blob.arrayBuffer === 'function') return blob.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () {
+        resolve(reader.result);
+      };
+      reader.onerror = function () {
+        reject(reader.error || new Error('blob read failed'));
+      };
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+
+  function disposeSession(current, stopRecorder) {
+    if (!current) return;
+    detachPreview(current);
+    stopStream(current.stream);
+    if (stopRecorder && current.recorder && current.recorder.state !== 'inactive') {
+      try {
+        current.recorder.stop();
+      } catch (error) {}
+    }
+    clearRecorderHandlers(current.recorder);
+  }
+
+  function attachPreview(current) {
+    var video = document.createElement('video');
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('aria-hidden', 'true');
+    video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;';
+    video.srcObject = current.stream;
+    try {
+      if (document.body) document.body.appendChild(video);
+    } catch (error) {}
+    current.video = video;
+    try {
+      var started = video.play();
+      if (started && typeof started.catch === 'function') started.catch(function () {});
+    } catch (error) {}
+  }
+
+  async function start(kind) {
+    if (kind !== 'voice' && kind !== 'circle') {
+      throw makeError('unsupported', 'unknown kind');
+    }
+    cancel();
+    if (!secureContextAvailable()) {
+      throw makeError('insecure', 'secure context required');
+    }
+    var constraints = kind === 'circle'
+      ? {
+          audio: { echoCancellation: true, noiseSuppression: true },
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 640 } },
+        }
+      : { audio: { echoCancellation: true, noiseSuppression: true } };
+    var stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (error) {
+      throw makeError(classifyMediaError(error), describeError(error));
+    }
+    var current = {
+      kind: kind,
+      stream: stream,
+      recorder: null,
+      chunks: [],
+      mime: '',
+      stopping: null,
+      error: null,
+      video: null,
+    };
+    try {
+      var selectedMime = pickMime(kind);
+      var options = selectedMime ? { mimeType: selectedMime } : {};
+      try {
+        current.recorder = new window.MediaRecorder(stream, options);
+      } catch (firstError) {
+        if (!selectedMime) throw firstError;
+        current.recorder = new window.MediaRecorder(stream);
+      }
+      current.mime = normalizeMime(current.recorder.mimeType || selectedMime, kind);
+      current.recorder.ondataavailable = function (event) {
+        if (event && event.data && event.data.size > 0) current.chunks.push(event.data);
+      };
+      current.recorder.onerror = function (event) {
+        current.error = (event && event.error) || new Error('recorder failed');
+      };
+      current.recorder.start(200);
+    } catch (error) {
+      detachPreview(current);
+      stopStream(stream);
+      clearRecorderHandlers(current.recorder);
+      var code = classifyMediaError(error);
+      if (code === 'failed') code = 'unsupported';
+      throw makeError(code, describeError(error));
+    }
+    if (kind === 'circle') attachPreview(current);
+    session = current;
+    return kind;
+  }
+
+  function stop(kind) {
+    var current = session;
+    if (!current || current.kind !== kind) {
+      return Promise.reject(makeError('nosession', 'no active recording'));
+    }
+    if (current.stopping) return current.stopping;
+    current.stopping = new Promise(function (resolve, reject) {
+      var settled = false;
+      function finish() {
+        if (settled) return;
+        settled = true;
+        try {
+          var chunks = current.chunks.slice();
+          var mime = normalizeMime(
+            (current.recorder && current.recorder.mimeType) || current.mime,
+            current.kind
+          );
+          detachPreview(current);
+          stopStream(current.stream);
+          clearRecorderHandlers(current.recorder);
+          if (session === current) session = null;
+          if (current.error) {
+            reject(makeError('failed', describeError(current.error)));
+            return;
+          }
+          if (!chunks.length) {
+            reject(makeError('empty', 'recording is empty'));
+            return;
+          }
+          var blob = new Blob(chunks, { type: mime });
+          if (!blob.size) {
+            reject(makeError('empty', 'recording is empty'));
+            return;
+          }
+          readBlobBytes(blob).then(
+            function (buffer) {
+              resolve({ bytes: new Uint8Array(buffer), mime: mime, size: buffer.byteLength });
+            },
+            function (error) {
+              reject(makeError('failed', describeError(error)));
+            }
+          );
+        } catch (error) {
+          reject(makeError('failed', describeError(error)));
+        }
+      }
+      var recorder = current.recorder;
+      if (!recorder || recorder.state === 'inactive') {
+        finish();
+        return;
+      }
+      var timer = window.setTimeout(function () {
+        if (!settled) finish();
+      }, 2500);
+      recorder.onstop = function () {
+        window.clearTimeout(timer);
+        finish();
+      };
+      try {
+        recorder.stop();
+      } catch (error) {
+        current.error = current.error || error;
+        window.clearTimeout(timer);
+        finish();
+      }
+    });
+    return current.stopping;
+  }
+
+  function cancel(kind) {
+    var current = session;
+    if (!current) return;
+    if (kind && current.kind !== kind) return;
+    session = null;
+    disposeSession(current, true);
+  }
+
+  function isActive(kind) {
+    return Boolean(
+      session &&
+      session.kind === kind &&
+      session.recorder &&
+      session.recorder.state === 'recording'
+    );
+  }
+
+  function snapshot() {
+    var current = session;
+    if (!current || current.kind !== 'circle') return '';
+    var video = current.video;
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return '';
+    try {
+      if (!previewCanvas) previewCanvas = document.createElement('canvas');
+      var size = 256;
+      previewCanvas.width = size;
+      previewCanvas.height = size;
+      var ctx = previewCanvas.getContext('2d');
+      if (!ctx) return '';
+      var side = Math.min(video.videoWidth, video.videoHeight);
+      var sx = (video.videoWidth - side) / 2;
+      var sy = (video.videoHeight - side) / 2;
+      ctx.drawImage(video, sx, sy, side, side, 0, 0, size, size);
+      var dataUrl = previewCanvas.toDataURL('image/jpeg', 0.72);
+      var comma = dataUrl.indexOf(',');
+      return comma >= 0 ? dataUrl.slice(comma + 1) : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  window.AivaMedia = {
+    isSupported: secureContextAvailable,
+    start: start,
+    stop: stop,
+    cancel: cancel,
+    isActive: isActive,
+    snapshot: snapshot,
+  };
+})();

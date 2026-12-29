@@ -46,47 +46,58 @@ DOMAIN_GUARD_TAG_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-# Проверка домена до запуска приложения: прямой заход на GitHub Pages
-# сбрасывается переходом на официальный домен, а фреймсет с разрешённых
-# доменов продолжает работать (внутри него страница всё ещё на github.io).
+MEDIA_SCRIPT = "aiva-media.js"
+MEDIA_TAG = f'<script id="aiva-media" src="{MEDIA_SCRIPT}"></script>'
+MEDIA_TAG_RE = re.compile(
+    r'\s*<script\b[^>]*\bid=["\']aiva-media["\'][^>]*>\s*</script\s*>',
+    re.IGNORECASE | re.DOTALL,
+)
+MEDIA_SOURCE_PATH = Path(__file__).resolve().with_name(MEDIA_SCRIPT)
+
+# Прямой заход на GitHub Pages — основной HTTPS-адрес приложения. Старый
+# HTTP-фреймсет FreeDNS не даёт браузеру безопасный контекст (в нём нет
+# navigator.mediaDevices), поэтому внутри такого фрейма показываем кнопку
+# перехода в защищённую версию, а не запускаем мессенджер.
 DOMAIN_GUARD_SOURCE = """'use strict';
 
 (function () {
-  var GITHUB_PAGES_HOST = 'yoisssss.github.io';
-  var ALLOWED_FRAME_HOSTS = ['aiva.strangled.net', 'aiva.jumpingcrab.com'];
+  var SECURE_APP_URL = 'https://yoisssss.github.io/fluffy-disco/';
 
-  function hostOf(value) {
+  function showSecureNotice() {
+    if (window.top === window.self || window.isSecureContext) return;
+    var doc = document;
+    if (!doc.body || !doc.documentElement || doc.getElementById('aiva-secure-notice')) return;
     try {
-      return new URL(value, window.location.href).hostname.toLowerCase();
-    } catch (error) {
-      return '';
-    }
-  }
-
-  function isInsideAllowedFrame() {
-    if (window.top === window.self) return false;
-    var checked = false;
-    try {
-      var ancestors = window.location.ancestorOrigins || [];
-      if (ancestors.length) {
-        checked = true;
-        for (var i = 0; i < ancestors.length; i++) {
-          if (ALLOWED_FRAME_HOSTS.indexOf(hostOf(ancestors[i])) !== -1) return true;
-        }
-      }
+      doc.body.style.setProperty('display', 'none', 'important');
     } catch (error) {}
-    if (!checked) {
-      var referrerHost = document.referrer ? hostOf(document.referrer) : '';
-      if (referrerHost) return ALLOWED_FRAME_HOSTS.indexOf(referrerHost) !== -1;
-    }
-    // Рамка без доступного родителя (старые мобильные браузеры): считаем, что
-    // это официальный фреймсет, чтобы не зациклить вложение страницы в себя.
-    return !checked;
+    var box = doc.createElement('div');
+    box.id = 'aiva-secure-notice';
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;box-sizing:border-box;background:#050507;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center;';
+    var title = doc.createElement('h1');
+    title.textContent = 'Откройте защищённую версию Aiva';
+    title.style.cssText = 'margin:0;font-size:22px;font-weight:600;';
+    var text = doc.createElement('p');
+    text.textContent = 'Эта страница открыта внутри HTTP-фрейма, поэтому браузер запрещает запись голосовых и кружков. Перейдите по кнопке ниже.';
+    text.style.cssText = 'margin:0;max-width:420px;color:#c9c9d4;';
+    var link = doc.createElement('a');
+    link.href = SECURE_APP_URL;
+    link.target = '_top';
+    link.rel = 'noopener';
+    link.textContent = 'Открыть Aiva по HTTPS';
+    link.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 24px;border-radius:999px;background:#fff;color:#000;text-decoration:none;font-weight:600;';
+    box.appendChild(title);
+    box.appendChild(text);
+    box.appendChild(link);
+    doc.documentElement.appendChild(box);
   }
 
-  if (hostOf(window.location.href) !== GITHUB_PAGES_HOST || isInsideAllowedFrame()) return;
-  var landing = window.location.pathname.indexOf('/fluffy-disco/site') === 0;
-  window.location.replace(landing ? 'http://aiva.jumpingcrab.com/' : 'http://aiva.strangled.net/');
+  if (window.top !== window.self && !window.isSecureContext) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', showSecureNotice, { once: true });
+    } else {
+      showSecureNotice();
+    }
+  }
 })();
 """
 
@@ -227,6 +238,13 @@ def ensure_domain_guard(html):
     return html.replace("</head>", f"  {DOMAIN_GUARD_TAG}\n</head>", 1)
 
 
+def ensure_media_script(html):
+    html = MEDIA_TAG_RE.sub("", html)
+    if "</head>" not in html:
+        raise SystemExit("Cannot inject media script: no closing </head> in index.html")
+    return html.replace("</head>", f"  {MEDIA_TAG}\n</head>", 1)
+
+
 def create_apple_touch_icon(web):
     source = next((web / path for path in APPLE_TOUCH_SOURCES if (web / path).is_file()), None)
     if source is None:
@@ -293,11 +311,15 @@ def process(root):
         html = insert_before_head_end(html, tag)
     html = ensure_apple_touch_icon_tag(html)
     html = ensure_service_worker_registration(html)
+    html = ensure_media_script(html)
     html = ensure_domain_guard(html)
     html = ensure_csp_meta(html)
     write_if_changed(index, html)
     write_if_changed(web / PWA_SCRIPT, PWA_SCRIPT_SOURCE)
     write_if_changed(web / DOMAIN_GUARD_SCRIPT, DOMAIN_GUARD_SOURCE)
+    if not MEDIA_SOURCE_PATH.is_file():
+        raise SystemExit(f"Media script source is missing: {MEDIA_SOURCE_PATH}")
+    write_if_changed(web / MEDIA_SCRIPT, MEDIA_SOURCE_PATH.read_text(encoding="utf-8"))
 
     icon_count = update_manifest(web)
     create_apple_touch_icon(web)

@@ -3,6 +3,8 @@ import base64
 import hashlib
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -110,23 +112,51 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert "new URL('sw.js', document.baseURI)" in pwa
     assert "serviceWorker.register" in pwa
 
+    assert html.count('id="aiva-media"') == 1
+    assert f'src="{add_pwa.MEDIA_SCRIPT}"' in html
+    assert html.index("aiva-media") < html.index("</head>")
+    assert html.index("aiva-media") < html.index("flutter_bootstrap.js")
+    media = (web / "aiva-media.js").read_text(encoding="utf-8")
+    assert media == (add_pwa.MEDIA_SOURCE_PATH).read_text(encoding="utf-8")
+    for snippet in (
+        "window.AivaMedia",
+        "navigator.mediaDevices",
+        "getUserMedia",
+        "MediaRecorder",
+        "arrayBuffer",
+        "window.isSecureContext",
+        "function snapshot",
+        "audio/webm",
+        "video/webm",
+        "audio/mp4",
+        "video/mp4",
+        "function cancel",
+    ):
+        assert snippet in media, snippet
+
     assert html.count('id="aiva-domain-guard"') == 1
     assert f'src="{add_pwa.DOMAIN_GUARD_SCRIPT}"' in html
     assert html.index("aiva-domain-guard") < html.index("</head>")
     assert html.index("aiva-domain-guard") < html.index("flutter_bootstrap.js")
     guard = (web / "aiva-domain-guard.js").read_text(encoding="utf-8")
     for snippet in (
-        "yoisssss.github.io",
-        "aiva.strangled.net",
-        "aiva.jumpingcrab.com",
-        "ancestorOrigins",
-        "document.referrer",
-        "/fluffy-disco/site",
-        "http://aiva.jumpingcrab.com/",
-        "http://aiva.strangled.net/",
-        "window.location.replace",
+        "https://yoisssss.github.io/fluffy-disco/",
+        "window.isSecureContext",
+        "window.top !== window.self",
+        "aiva-secure-notice",
+        "link.target = '_top'",
+        "doc.body.style.setProperty('display', 'none', 'important')",
+        "doc.documentElement.appendChild(box)",
     ):
         assert snippet in guard, snippet
+    for forbidden in (
+        "window.location.replace",
+        "http://aiva.strangled.net/",
+        "http://aiva.jumpingcrab.com/",
+        "ancestorOrigins",
+        "document.referrer",
+    ):
+        assert forbidden not in guard, forbidden
 
     matches = re.findall(
         r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">',
@@ -174,6 +204,22 @@ def test_process_replaces_legacy_inline_pwa_registration(tmp_path):
     assert html.count('id="aiva-pwa-register"') == 1
     assert f'src="{add_pwa.PWA_SCRIPT}"' in html
     assert 'navigator.serviceWorker.register("sw.js")' not in html
+
+
+def test_media_helper_records_voice_and_circle_with_browser_media_apis():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is required for the browser media helper test")
+    script = Path(__file__).resolve().with_name("aiva_media_helper_test.cjs")
+    result = subprocess.run(
+        [node, str(script)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "aiva-media.js helper tests passed" in result.stdout
 
 
 def test_process_rejects_missing_manifest_icon(tmp_path):
