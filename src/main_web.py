@@ -973,7 +973,7 @@ def main(page: ft.Page):
             parse_admin_key_salt(salt_metadata)
         except Exception as ex:
             raise Exception(
-                "Админ-ключ не настроен: задайте /settings/admin_key_salt и /settings/admin_key_hash (см. )."
+                "Админ-ключ не настроен: задайте /settings/admin_key_salt и /settings/admin_key_hash."
             ) from ex
         payload = admin_session_payload(key, salt_metadata)
         res = await put_req(f"{DB_URL}/admin_sessions/{current_uid}.json", payload)

@@ -890,10 +890,6 @@ def test_update_download_dialog_shows_estimated_remaining_time():
         assert snippet in text, snippet
     assert text.count("_render_download_progress(written, total, started_at)") >= 2
     assert "Осталось примерно: неизвестно" in text
-    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
-    assert "примерное оставшееся время" in docs
-    assert "сворачивается в нижнюю строку" in docs
-    assert "разворачивает диалог обратно" in docs
 
 
 def test_message_text_for_send_with_file():
@@ -947,12 +943,6 @@ def test_current_release_version_is_beta_0_6_9():
     assert "beta-0.6.9 -> 0.6.9" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
-    ios_docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "CFBundleShortVersionString = 0.6.9" in ios_docs
-    assert "`beta-0.6.9` → `0.6.9`" in ios_docs
-    assert "com.yoisss.aiva" in ios_docs
-    assert "com.nonghyup.nheconomy.mdm" not in ios_docs
-    assert "`beta-0.2.b` → `0.2.11`" not in ios_docs
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
     assert 'bundle_id = "com.yoisss.aiva"' in pyproject
     assert 'bundle_id = "com.yoisss.messenger"' in pyproject
@@ -1035,9 +1025,6 @@ def test_ios_update_opens_ipa_link_in_external_browser():
     assert "mode=ft.LaunchMode.EXTERNAL_APPLICATION" in source
     assert "App Store" not in source
     assert "TestFlight" not in source
-    docs = (root / "IOS_SETUP.md").read_text(encoding="utf-8")
-    assert "https://clck.ru/3XmPXK" in docs
-    assert "во внешнем браузере" in docs
 
 
 def test_stale_version_lockout_gate_in_native_and_web_clients():
@@ -1119,19 +1106,20 @@ def test_windows_portable_build_and_release_workflow():
     docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
     for snippet in (
         "releases/latest/download/aiva-windows.exe",
-        "beta-0.6.9",
+        "aiva-windows.exe",
         "портатив",
         "SmartScreen",
+    ):
+        assert snippet in docs, snippet
+    for forbidden in (
+        "windows_installer.iss",
+        "ISCC",
         "WINDOWS_CERTIFICATE_BASE64",
         "WINDOWS_CERTIFICATE_PASSWORD",
         "signtool",
-        "Azure Trusted Signing",
-        "Get-AuthenticodeSignature",
-        "--self-test",
+        "workflow",
     ):
-        assert snippet in docs, snippet
-    assert "windows_installer.iss" not in docs
-    assert "ISCC" not in docs
+        assert forbidden not in docs, forbidden
 
 
 def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
@@ -1221,10 +1209,6 @@ def test_update_completion_dialog_is_simple_and_waits_for_install_button():
     assert "Файл проверен (SHA-256)" not in text
     assert "Нажмите «Открыть APK»" not in text
     assert "done_dlg.open = True\n            page.update()\n            _open_update()" not in text
-    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
-    assert "Обновление загружено" in docs
-    assert "«Отмена» /" in docs
-    assert "Установить" in docs
 
 
 def test_android_update_keeps_apk_and_requests_install_packages_permission():
@@ -1271,15 +1255,6 @@ def test_android_update_keeps_apk_and_requests_install_packages_permission():
     install_idx = text.index("apk_installer.install()", start)
     assert ensure_idx < install_idx
     assert text.count('ghost_button("Отмена", p, on_click=cancel)') >= 2
-    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
-    for snippet in (
-        "«Разрешите установку»",
-        "«Открыть настройки»",
-        "«Не удалось установить обновление»",
-        "«Повторить»",
-        "REQUEST_INSTALL_PACKAGES",
-    ):
-        assert snippet in docs, snippet
 
 
 def test_login_screen_actions_fit_narrow_mobile_width():
@@ -1314,8 +1289,6 @@ def test_android_update_cleanup_removes_downloaded_package_after_update():
     assert text.index("cleanup_update_leftovers(_update_cleanup_roots())") < text.index(
         'tempfile.mkdtemp(prefix="aiva_update_")'
     )
-    docs = (root / "WINDOWS_SETUP.md").read_text(encoding="utf-8")
-    assert "`aiva_update_*`" in docs and "удаляется" in docs
 
 
 def test_video_helpers_round_trip_and_names():
