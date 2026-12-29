@@ -270,6 +270,9 @@ IMAGE_MIME_EXTENSIONS = {
     "gif": "gif",
     "bmp": "bmp",
 }
+IMAGE_PICK_EXTENSIONS = frozenset({
+    "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "heic", "heif", "avif",
+})
 
 # Файлы (документы, архивы и т. п.) тоже храним прямо в RTDB как base64 data URL,
 # без Firebase Storage и собственного бэкенда. Ограничение в 2 МБ не даёт

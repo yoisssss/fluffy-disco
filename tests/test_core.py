@@ -922,6 +922,54 @@ def test_main_clients_wire_file_attachments_and_download():
             assert snippet in text, (name, snippet)
 
 
+def test_main_clients_use_capsule_composer_with_mode_toggle_and_send_state():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        for snippet in (
+            'hint_text="Сообщение…"',
+            'cursor_color=p["composer_cursor"]',
+            "border=ft.NoInputBorder()",
+            "ft.Icons.EMOJI_EMOTIONS_OUTLINED",
+            "radius=12",
+            "ft.Icons.ATTACHMENT",
+            "file_type=ft.FilePickerFileType.ANY",
+            "ft.Icons.SEND_ROUNDED",
+            'icon_color=p["composer_on_accent"]',
+            'tooltip="Голосовое сообщение"',
+            'tooltip="Видеосообщение (кружок)"',
+            "ft.Icons.PHOTO_CAMERA",
+            'composer_voice_mode = "voice"',
+            "def toggle_composer_voice_mode(e=None):",
+            "def _refresh_composer_state():",
+            "text_active = bool((new_message.value or \"\").strip())",
+            "attach_button.visible = not text_active",
+            "send_button.visible = show_send",
+            'voice_mode_button.visible = show_mode and composer_voice_mode == "voice"',
+            'circle_mode_button.visible = show_mode and composer_voice_mode == "circle"',
+            "new_message.on_change = _on_message_change",
+            "new_message.on_submit = lambda e: page.run_task(do_send, e)",
+            "on_long_press=lambda e: page.run_task(open_voice_recorder, e)",
+            "on_long_press=lambda e: page.run_task(open_circle_recorder, e)",
+            "sticker_button, new_message, attach_button,",
+            "voice_mode_button, circle_mode_button, send_button,",
+            "border_radius=28",
+            'bgcolor=p["composer"]',
+            'border=ft.Border.all(1, p["composer_border"])',
+            "is_image = picked_mime.startswith(\"image/\") or picked_ext in IMAGE_PICK_EXTENSIONS",
+            "_refresh_composer_state()\n                        poll_wakeup.set()",
+        ):
+            assert snippet in text, (name, snippet)
+        assert "attach_file_button" not in text, name
+        assert "attach_button = icon_button(\n                ft.Icons.IMAGE_OUTLINED" not in text, name
+        assert text.count("_refresh_composer_state()") >= 10, name
+    theme = (root / "aiva_theme.py").read_text(encoding="utf-8")
+    for key in ("composer_border", "composer_button", "composer_cursor", "composer_accent", "composer_on_accent"):
+        assert theme.count(f'"{key}"') >= 2, key
+    core = (root / "aiva_core.py").read_text(encoding="utf-8")
+    assert "IMAGE_PICK_EXTENSIONS = frozenset({" in core
+
+
 def test_database_rules_validate_file_field():
     path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
     rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
@@ -933,14 +981,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_6_a():
+def test_current_release_version_is_beta_0_7_0():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.6.a"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.a"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.6.a"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.7.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.0"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.6.a -> 0.6.10" in ios_workflow
+    assert "beta-0.7.0 -> 0.7.0" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1168,8 +1216,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.6.a"
-    assert cmd[cmd.index("--file-version") + 1] == "0.6.10.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.0"
+    assert cmd[cmd.index("--file-version") + 1] == "0.7.0.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1423,8 +1471,9 @@ def test_main_clients_wire_video_deletion_and_responsive_dialogs():
     for name in ("main.py", "main_web.py"):
         text = (root / name).read_text(encoding="utf-8")
         for snippet in (
-            'tooltip="Прикрепить фото или видео"',
-            "file_type=ft.FilePickerFileType.MEDIA",
+            'tooltip="Прикрепить файл"',
+            "file_type=ft.FilePickerFileType.ANY",
+            'is_video = picked_mime.startswith("video/") or picked_ext in VIDEO_EXTENSION_MIMES',
             "make_video_payload",
             "normalize_video_payload(",
             "video_download_data(",
