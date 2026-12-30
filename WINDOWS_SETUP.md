@@ -4,7 +4,7 @@
 
 Скачать последнюю версию можно здесь:
 
-- на лендинге: <https://yoisssss.github.io/fluffy-disco/site/> → карточка **Windows**;
+- на лендинге: <http://aiva.jumpingcrab.com/> → карточка **Windows**;
 - напрямую: <https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe>;
 - на странице релизов: <https://github.com/yoisssss/fluffy-disco/releases/latest>.
 

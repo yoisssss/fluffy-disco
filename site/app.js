@@ -1,9 +1,9 @@
 (() => {
   'use strict';
 
-  // Direct GitHub Pages visits are the secure entry point and stay where they
-  // are. The legacy FreeDNS frameset still serves this page, but all app links
-  // point to the HTTPS web app so microphone/camera capture has a secure context.
+  // Direct GitHub Pages visits are redirected to the official domains by
+  // domain-guard.js before the page assets load. Inside the official FreeDNS
+  // frameset the page stays here and runs normally.
   const root = document.documentElement;
   const topbar = document.getElementById('topbar');
   const video = document.getElementById('space-video');

@@ -54,50 +54,47 @@ MEDIA_TAG_RE = re.compile(
 )
 MEDIA_SOURCE_PATH = Path(__file__).resolve().with_name(MEDIA_SCRIPT)
 
-# Прямой заход на GitHub Pages — основной HTTPS-адрес приложения. Старый
-# HTTP-фреймсет FreeDNS не даёт браузеру безопасный контекст (в нём нет
-# navigator.mediaDevices), поэтому внутри такого фрейма показываем кнопку
-# перехода в защищённую версию, а не запускаем мессенджер.
+# Проверка домена до запуска приложения: прямой заход на GitHub Pages
+# сбрасывается переходом на официальный домен, а фреймсет с разрешённых
+# доменов продолжает работать (внутри него страница всё ещё на github.io).
 DOMAIN_GUARD_SOURCE = """'use strict';
 
 (function () {
-  var SECURE_APP_URL = 'https://yoisssss.github.io/fluffy-disco/';
+  var GITHUB_PAGES_HOST = 'yoisssss.github.io';
+  var ALLOWED_FRAME_HOSTS = ['aiva.strangled.net', 'aiva.jumpingcrab.com'];
 
-  function showSecureNotice() {
-    if (window.top === window.self || window.isSecureContext) return;
-    var doc = document;
-    if (!doc.body || !doc.documentElement || doc.getElementById('aiva-secure-notice')) return;
+  function hostOf(value) {
     try {
-      doc.body.style.setProperty('display', 'none', 'important');
-    } catch (error) {}
-    var box = doc.createElement('div');
-    box.id = 'aiva-secure-notice';
-    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;box-sizing:border-box;background:#050507;color:#fff;font:16px/1.5 system-ui,sans-serif;text-align:center;';
-    var title = doc.createElement('h1');
-    title.textContent = 'Откройте защищённую версию Aiva';
-    title.style.cssText = 'margin:0;font-size:22px;font-weight:600;';
-    var text = doc.createElement('p');
-    text.textContent = 'Эта страница открыта внутри HTTP-фрейма, поэтому браузер запрещает запись голосовых и кружков. Перейдите по кнопке ниже.';
-    text.style.cssText = 'margin:0;max-width:420px;color:#c9c9d4;';
-    var link = doc.createElement('a');
-    link.href = SECURE_APP_URL;
-    link.target = '_top';
-    link.rel = 'noopener';
-    link.textContent = 'Открыть Aiva по HTTPS';
-    link.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 24px;border-radius:999px;background:#fff;color:#000;text-decoration:none;font-weight:600;';
-    box.appendChild(title);
-    box.appendChild(text);
-    box.appendChild(link);
-    doc.documentElement.appendChild(box);
-  }
-
-  if (window.top !== window.self && !window.isSecureContext) {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', showSecureNotice, { once: true });
-    } else {
-      showSecureNotice();
+      return new URL(value, window.location.href).hostname.toLowerCase();
+    } catch (error) {
+      return '';
     }
   }
+
+  function isInsideAllowedFrame() {
+    if (window.top === window.self) return false;
+    var checked = false;
+    try {
+      var ancestors = window.location.ancestorOrigins || [];
+      if (ancestors.length) {
+        checked = true;
+        for (var i = 0; i < ancestors.length; i++) {
+          if (ALLOWED_FRAME_HOSTS.indexOf(hostOf(ancestors[i])) !== -1) return true;
+        }
+      }
+    } catch (error) {}
+    if (!checked) {
+      var referrerHost = document.referrer ? hostOf(document.referrer) : '';
+      if (referrerHost) return ALLOWED_FRAME_HOSTS.indexOf(referrerHost) !== -1;
+    }
+    // Рамка без доступного родителя (старые мобильные браузеры): считаем, что
+    // это официальный фреймсет, чтобы не зациклить вложение страницы в себя.
+    return !checked;
+  }
+
+  if (hostOf(window.location.href) !== GITHUB_PAGES_HOST || isInsideAllowedFrame()) return;
+  var landing = window.location.pathname.indexOf('/fluffy-disco/site') === 0;
+  window.location.replace(landing ? 'http://aiva.jumpingcrab.com/' : 'http://aiva.strangled.net/');
 })();
 """
 

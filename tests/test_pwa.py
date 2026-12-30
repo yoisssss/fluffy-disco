@@ -140,22 +140,18 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert html.index("aiva-domain-guard") < html.index("flutter_bootstrap.js")
     guard = (web / "aiva-domain-guard.js").read_text(encoding="utf-8")
     for snippet in (
-        "https://yoisssss.github.io/fluffy-disco/",
-        "window.isSecureContext",
-        "window.top !== window.self",
-        "aiva-secure-notice",
-        "link.target = '_top'",
-        "doc.body.style.setProperty('display', 'none', 'important')",
-        "doc.documentElement.appendChild(box)",
-    ):
-        assert snippet in guard, snippet
-    for forbidden in (
-        "window.location.replace",
-        "http://aiva.strangled.net/",
-        "http://aiva.jumpingcrab.com/",
+        "yoisssss.github.io",
+        "aiva.strangled.net",
+        "aiva.jumpingcrab.com",
         "ancestorOrigins",
         "document.referrer",
+        "/fluffy-disco/site",
+        "http://aiva.jumpingcrab.com/",
+        "http://aiva.strangled.net/",
+        "window.location.replace",
     ):
+        assert snippet in guard, snippet
+    for forbidden in ("aiva-secure-notice", "window.isSecureContext"):
         assert forbidden not in guard, forbidden
 
     matches = re.findall(
@@ -204,6 +200,24 @@ def test_process_replaces_legacy_inline_pwa_registration(tmp_path):
     assert html.count('id="aiva-pwa-register"') == 1
     assert f'src="{add_pwa.PWA_SCRIPT}"' in html
     assert 'navigator.serviceWorker.register("sw.js")' not in html
+
+
+def test_domain_guard_redirects_github_pages_and_keeps_allowed_frames(tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is required for the browser domain guard test")
+    guard = tmp_path / "aiva-domain-guard.js"
+    guard.write_text(add_pwa.DOMAIN_GUARD_SOURCE, encoding="utf-8")
+    script = Path(__file__).resolve().with_name("domain_guard_harness.cjs")
+    result = subprocess.run(
+        [node, str(script), str(guard), "app"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "domain guard tests passed: app" in result.stdout
 
 
 def test_media_helper_records_voice_and_circle_with_browser_media_apis():
