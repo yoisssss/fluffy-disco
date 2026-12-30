@@ -1516,22 +1516,55 @@ def normalize_reactions(raw: Any) -> dict[str, list[str]]:
     return result
 
 
+REPLY_TEXT_MAX_UNITS = 200
+REPLY_USER_MAX_UNITS = 60
+REPLY_ID_MAX_UNITS = 200
+
+
+def _utf16_units(char: str) -> int:
+    """Число UTF-16 code units в символе (так RTDB rules считает .length)."""
+    return 2 if ord(char) > 0xFFFF else 1
+
+
+def _utf16_length(value: str) -> int:
+    return sum(_utf16_units(char) for char in value)
+
+
+def _clip_utf16(value: str, max_units: int, ellipsis: bool = False) -> str:
+    """Обрезает строку до max_units UTF-16 code units, как требует RTDB."""
+    if max_units <= 0:
+        return ""
+    if _utf16_length(value) <= max_units:
+        return value
+    budget = max_units - 1 if ellipsis else max_units
+    used = 0
+    chars: list[str] = []
+    for char in value:
+        units = _utf16_units(char)
+        if used + units > budget:
+            break
+        chars.append(char)
+        used += units
+    clipped = "".join(chars).rstrip()
+    return clipped + "…" if ellipsis else clipped
+
+
 def reply_preview(text: Any, limit: int = REPLY_PREVIEW_LIMIT) -> str:
     """Короткий однострочный фрагмент текста для превью ответа."""
     value = " ".join(str(text or "").split())
     if limit <= 0:
         return ""
     if len(value) > limit:
-        return value[: max(0, limit - 1)].rstrip() + "…"
-    return value
+        value = value[: max(0, limit - 1)].rstrip() + "…"
+    return _clip_utf16(value, REPLY_TEXT_MAX_UNITS, ellipsis=True)
 
 
 def make_reply_payload(message_id: str, user: str, text: Any) -> dict[str, str]:
     """Данные цитаты, которые сохраняются внутри сообщения-ответа."""
     return {
-        "id": str(message_id or "")[:200],
-        "user": " ".join(str(user or "").split())[:60],
-        "text": reply_preview(text),
+        "id": _clip_utf16(str(message_id or ""), REPLY_ID_MAX_UNITS),
+        "user": _clip_utf16(" ".join(str(user or "").split()), REPLY_USER_MAX_UNITS),
+        "text": reply_preview(text) or "Сообщение",
     }
 
 
@@ -1543,8 +1576,8 @@ def normalize_reply(raw: Any) -> dict[str, str] | None:
     if not text:
         return None
     return {
-        "id": str(raw.get("id") or "")[:200],
-        "user": " ".join(str(raw.get("user") or "").split())[:60],
+        "id": _clip_utf16(str(raw.get("id") or ""), REPLY_ID_MAX_UNITS),
+        "user": _clip_utf16(" ".join(str(raw.get("user") or "").split()), REPLY_USER_MAX_UNITS),
         "text": text,
     }
 

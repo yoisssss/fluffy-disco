@@ -356,6 +356,25 @@ def test_reply_helpers_preview_and_normalize():
     assert normalize_reply("not-a-dict") is None
 
 
+def test_reply_payload_fits_rtdb_utf16_length_limits():
+    def utf16_len(value: str) -> int:
+        return len(value.encode("utf-16-le")) // 2
+
+    emoji_payload = make_reply_payload("m1", "😀" * 40, "😀" * 200)
+    assert utf16_len(emoji_payload["user"]) <= 60
+    assert utf16_len(emoji_payload["text"]) <= 200
+    assert emoji_payload["text"].endswith("…")
+    assert normalize_reply(emoji_payload) == emoji_payload
+
+    cyrillic_payload = make_reply_payload("m1", "И" * 80, "я" * 300)
+    assert utf16_len(cyrillic_payload["user"]) <= 60
+    assert utf16_len(cyrillic_payload["text"]) <= 200
+    assert utf16_len(cyrillic_payload["id"]) <= 200
+
+    fallback = make_reply_payload("m1", "User", "   ")
+    assert fallback["text"] == "Сообщение"
+
+
 def test_message_reaction_path():
     assert message_reaction_path(f"{DB}/messages", "m1", "like", "u1") == f"{DB}/messages/m1/reactions/like/u1"
 
@@ -981,14 +1000,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_7_1():
+def test_current_release_version_is_beta_0_7_2():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.7.1"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.1"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.1"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.7.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.7.1 -> 0.7.1" in ios_workflow
+    assert "beta-0.7.2 -> 0.7.2" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1216,8 +1235,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.1"
-    assert cmd[cmd.index("--file-version") + 1] == "0.7.1.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.2"
+    assert cmd[cmd.index("--file-version") + 1] == "0.7.2.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1835,13 +1854,33 @@ def test_database_rules_messages_validate_fields_and_maintenance_guard():
         assert "newData.isNumber()" in node["timestamp"][".validate"]
         assert "now - 900000" in node[".write"]
         assert "now + 120000" in node[".write"]
-        assert "length <= 200" in node["reply_to"][".validate"]
-        assert node["reply_to"]["$other"][".validate"] is False
+        reply_to = node["reply_to"]
+        assert "newData.hasChildren(['id', 'user', 'text'])" in reply_to[".validate"]
+        assert "newData.isString()" in reply_to["id"][".validate"]
+        assert "length <= 200" in reply_to["id"][".validate"]
+        assert "newData.isString()" in reply_to["user"][".validate"]
+        assert "length <= 60" in reply_to["user"][".validate"]
+        assert "newData.isString()" in reply_to["text"][".validate"]
+        assert "length > 0" in reply_to["text"][".validate"]
+        assert "length <= 200" in reply_to["text"][".validate"]
+        assert reply_to["$other"][".validate"] is False
         assert node["$other"][".validate"] is False
 
     dm_msg = rules["dms"]["$chatKey"]["messages"]["$msgId"]
     assert "beginsWith(auth.uid + '_')" in dm_msg[".write"]
     assert "endsWith('_' + auth.uid)" in dm_msg[".write"]
+
+
+def test_database_rules_reply_to_children_have_explicit_rules_before_other_wildcard():
+    """Без явных правил для id/user/text `$other` отклоняет весь ответ (401)."""
+    path = Path(__file__).resolve().parents[1] / "firebase" / "database.rules.json"
+    rules = json.loads(path.read_text(encoding="utf-8"))["rules"]
+    for node in (rules["messages"]["$msgId"], rules["dms"]["$chatKey"]["messages"]["$msgId"]):
+        reply_to = node["reply_to"]
+        assert {"id", "user", "text"}.issubset(reply_to.keys())
+        for field in ("id", "user", "text"):
+            assert ".validate" in reply_to[field]
+        assert reply_to["$other"][".validate"] is False
 
 
 def test_database_rules_gate_chat_and_protect_reactions_and_deletions():
