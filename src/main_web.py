@@ -2241,8 +2241,7 @@ def main(page: ft.Page):
                 return int(max(80, min(avail * 0.82, 520)))
 
             def _show_media_snack(text):
-                page.snack_bar = snack(text)
-                page.snack_bar.open = True
+                page.show_dialog(snack(text))
                 page.update()
 
             def _close_overlay_dialog(dialog):

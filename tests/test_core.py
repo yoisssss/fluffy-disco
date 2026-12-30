@@ -2287,6 +2287,16 @@ def test_voice_and_circle_dialogs_close_through_managed_flet_stack():
             assert snippet in circle, (name, snippet)
 
 
+def test_media_snack_uses_flet_dialog_api_in_both_clients():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        start = text.index("def _show_media_snack(text):")
+        helper = text[start:text.index("def _close_overlay_dialog", start)]
+        assert "page.show_dialog(snack(text))" in helper, name
+        assert "page.snack_bar" not in helper, name
+
+
 def test_web_recording_uses_browser_media_helper_in_both_clients():
     root = Path(__file__).resolve().parents[1] / "src"
     for name in ("main.py", "main_web.py"):
