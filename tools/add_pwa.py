@@ -53,6 +53,8 @@ MEDIA_TAG_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 MEDIA_SOURCE_PATH = Path(__file__).resolve().with_name(MEDIA_SCRIPT)
+MEDIA_WORKER_SOURCE_PATH = Path(__file__).resolve().with_name("aiva-media-worker.js")
+MEDIA_WORKER_MARKER = "/* AIVA_MEDIA_WORKER_BRIDGE */"
 
 # Проверка домена до запуска приложения: прямой заход на GitHub Pages
 # сбрасывается переходом на официальный домен, а фреймсет с разрешённых
@@ -245,6 +247,22 @@ def ensure_media_script(html):
     return html.replace("</head>", f"  {MEDIA_TAG}\n</head>", 1)
 
 
+def ensure_worker_media_bridge(web):
+    worker = Path(web) / "python-worker.js"
+    if not worker.is_file():
+        return
+    if not MEDIA_WORKER_SOURCE_PATH.is_file():
+        raise SystemExit(f"Media worker bridge source is missing: {MEDIA_WORKER_SOURCE_PATH}")
+    source = MEDIA_WORKER_SOURCE_PATH.read_text(encoding="utf-8")
+    if MEDIA_WORKER_MARKER not in source:
+        source = MEDIA_WORKER_MARKER + "\n" + source
+    text = worker.read_text(encoding="utf-8")
+    if MEDIA_WORKER_MARKER in text:
+        text = text.split(MEDIA_WORKER_MARKER, 1)[0].rstrip()
+    bridge = source.strip()
+    write_if_changed(worker, text.rstrip() + "\n\n" + bridge + "\n")
+
+
 def create_apple_touch_icon(web):
     source = next((web / path for path in APPLE_TOUCH_SOURCES if (web / path).is_file()), None)
     if source is None:
@@ -320,6 +338,7 @@ def process_web(web):
     if not MEDIA_SOURCE_PATH.is_file():
         raise SystemExit(f"Media script source is missing: {MEDIA_SOURCE_PATH}")
     write_if_changed(web / MEDIA_SCRIPT, MEDIA_SOURCE_PATH.read_text(encoding="utf-8"))
+    ensure_worker_media_bridge(web)
 
     icon_count = update_manifest(web)
     create_apple_touch_icon(web)

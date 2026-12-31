@@ -120,6 +120,9 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert media == (add_pwa.MEDIA_SOURCE_PATH).read_text(encoding="utf-8")
     for snippet in (
         "window.AivaMedia",
+        "attachPort",
+        "MessageChannel",
+        "python-worker",
         "navigator.mediaDevices",
         "getUserMedia",
         "MediaRecorder",
@@ -181,6 +184,48 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert expected_hash in csp
     assert "unsafe-inline'" not in csp.split("style-src", 1)[0]
     assert html.index("Content-Security-Policy") < html.index("<base")
+
+
+def test_process_injects_media_bridge_into_python_worker(tmp_path):
+    web = make_web_build(tmp_path)
+    worker = web / "python-worker.js"
+    worker.write_text("self.onmessage = async function () {};\n", encoding="utf-8")
+
+    add_pwa.process(tmp_path)
+    add_pwa.process(tmp_path)
+
+    text = worker.read_text(encoding="utf-8")
+    assert text.startswith("self.onmessage = async function () {};")
+    assert text.count(add_pwa.MEDIA_WORKER_MARKER) == 1
+    for snippet in (
+        "self.AivaMedia",
+        "aivaMediaPort",
+        "previousOnMessage",
+        "isSupported",
+        "isActive",
+        "snapshot",
+        "start",
+        "stop",
+        "cancel",
+        "media bridge missing",
+    ):
+        assert snippet in text, snippet
+
+
+def test_media_worker_bridge_proxies_calls_and_state(tmp_path):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is required for the media worker bridge test")
+    script = Path(__file__).resolve().with_name("media_worker_bridge_harness.cjs")
+    result = subprocess.run(
+        [node, str(script)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "media worker bridge tests passed" in result.stdout
 
 
 def test_process_replaces_legacy_inline_pwa_registration(tmp_path):

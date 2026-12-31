@@ -326,6 +326,114 @@
     }
   }
 
+  function attachPort(port) {
+    if (!port || typeof port.postMessage !== 'function') return;
+    var snapshotTimer = null;
+    function activeState() {
+      return { voice: isActive('voice'), circle: isActive('circle') };
+    }
+    function sendState() {
+      var active = activeState();
+      var message = {
+        type: 'state',
+        supported: secureContextAvailable(),
+        active: active,
+      };
+      if (active.circle) message.snapshot = snapshot();
+      try {
+        port.postMessage(message);
+      } catch (error) {}
+    }
+    function ensureSnapshotTimer() {
+      if (snapshotTimer !== null || typeof window.setInterval !== 'function') return;
+      snapshotTimer = window.setInterval(sendState, 150);
+    }
+    function stopSnapshotTimerIfIdle() {
+      if (snapshotTimer === null) return;
+      if (isActive('circle')) return;
+      if (typeof window.clearInterval === 'function') {
+        window.clearInterval(snapshotTimer);
+      }
+      snapshotTimer = null;
+    }
+    function reply(id, method, payload, transfer) {
+      var message = { id: id, method: method, ok: true };
+      for (var key in payload) {
+        if (Object.prototype.hasOwnProperty.call(payload, key)) {
+          message[key] = payload[key];
+        }
+      }
+      try {
+        if (transfer && transfer.length) port.postMessage(message, transfer);
+        else port.postMessage(message);
+      } catch (error) {
+        try {
+          port.postMessage({
+            id: id,
+            method: method,
+            ok: false,
+            error: describeError(error),
+          });
+        } catch (ignored) {}
+      }
+    }
+    function fail(id, method, error) {
+      var message = {
+        id: id,
+        method: method,
+        ok: false,
+        error: describeError(error),
+      };
+      if (error && error.aivaCode) message.code = error.aivaCode;
+      try {
+        port.postMessage(message);
+      } catch (ignored) {}
+    }
+    port.onmessage = function (event) {
+      var request = event && event.data;
+      if (!request || typeof request !== 'object') return;
+      var id = request.id;
+      var method = request.method;
+      var args = Array.isArray(request.args) ? request.args : [];
+      if (method === 'start' || method === 'stop') {
+        var promise = method === 'start' ? start(args[0]) : stop(args[0]);
+        promise.then(
+          function (value) {
+            if (method === 'stop') {
+              reply(
+                id,
+                method,
+                {
+                  bytes: value.bytes,
+                  mime: value.mime,
+                  size: value.size,
+                },
+                value.bytes && value.bytes.buffer ? [value.bytes.buffer] : null
+              );
+            } else {
+              reply(id, method, { value: value });
+              if (args[0] === 'circle') ensureSnapshotTimer();
+            }
+            sendState();
+            if (method === 'stop') stopSnapshotTimerIfIdle();
+          },
+          function (error) {
+            fail(id, method, error);
+            sendState();
+          }
+        );
+        return;
+      }
+      if (method === 'cancel') {
+        cancel(args[0]);
+        sendState();
+        stopSnapshotTimerIfIdle();
+        reply(id, method, {});
+      }
+    };
+    sendState();
+  }
+
   window.AivaMedia = {
     isSupported: secureContextAvailable,
     start: start,
@@ -333,5 +441,34 @@
     cancel: cancel,
     isActive: isActive,
     snapshot: snapshot,
+    attachPort: attachPort,
   };
+
+  var NativeWorker = window.Worker;
+  if (typeof NativeWorker === 'function' && typeof window.MessageChannel === 'function') {
+    var BridgedWorker = function (url, options) {
+      var worker = new NativeWorker(url, options);
+      if (/python-worker\.js(?:[?#]|$)/.test(String(url))) {
+        var channel = new window.MessageChannel();
+        attachPort(channel.port1);
+        var nativePostMessage = worker.postMessage.bind(worker);
+        var bridgeAttached = false;
+        worker.postMessage = function (message, transfer) {
+          if (!bridgeAttached && message && typeof message === 'object') {
+            bridgeAttached = true;
+            message.aivaMediaPort = channel.port2;
+            var transferList = Array.isArray(transfer) ? transfer.slice() : [];
+            transferList.push(channel.port2);
+            return nativePostMessage(message, transferList);
+          }
+          return nativePostMessage(message, transfer);
+        };
+      }
+      return worker;
+    };
+    BridgedWorker.prototype = NativeWorker.prototype;
+    try {
+      window.Worker = BridgedWorker;
+    } catch (error) {}
+  }
 })();

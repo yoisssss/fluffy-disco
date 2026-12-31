@@ -156,6 +156,8 @@ function makeEnv(options = {}) {
     MediaRecorder: options.noRecorder ? undefined : FakeRecorder,
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
   };
   const navigator = { mediaDevices: options.noMedia ? undefined : mediaDevices };
   const factory = new Function(
@@ -319,6 +321,51 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       if (this.onstop) this.onstop();
     };
     await assert.rejects(() => env.api.stop('voice'), /failed/);
+  }
+
+  {
+    const env = makeEnv();
+    const received = [];
+    const port = {
+      onmessage: null,
+      postMessage(message) {
+        received.push(message);
+      },
+    };
+    env.api.attachPort(port);
+    assert.strictEqual(received.length, 1);
+    assert.strictEqual(received[0].type, 'state');
+    assert.strictEqual(received[0].supported, true);
+    assert.strictEqual(received[0].active.voice, false);
+    assert.strictEqual(received[0].active.circle, false);
+
+    port.onmessage({ data: { id: 7, method: 'start', args: ['voice'] } });
+    await delay(20);
+    let reply = received.find((message) => message.id === 7);
+    assert.ok(reply && reply.ok);
+    assert.strictEqual(reply.value, 'voice');
+    assert.ok(
+      received.some(
+        (message) => message.type === 'state' && message.active.voice === true
+      )
+    );
+
+    port.onmessage({ data: { id: 8, method: 'stop', args: ['voice'] } });
+    await delay(30);
+    reply = received.find((message) => message.id === 8);
+    assert.ok(reply && reply.ok);
+    assert.deepStrictEqual(Array.from(reply.bytes), [1, 2, 3, 4, 5]);
+    assert.strictEqual(reply.mime, 'audio/webm');
+    assert.strictEqual(reply.size, 5);
+    assert.ok(
+      received.some(
+        (message) => message.type === 'state' && message.active.voice === false
+      )
+    );
+
+    port.onmessage({ data: { id: 9, method: 'cancel', args: ['circle'] } });
+    await delay(10);
+    assert.ok(received.find((message) => message.id === 9 && message.ok));
   }
 
   console.log('aiva-media.js helper tests passed');
