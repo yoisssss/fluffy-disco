@@ -3,6 +3,7 @@ import base64
 import datetime
 import io
 import json
+import re
 import sys
 import threading
 from pathlib import Path
@@ -1524,6 +1525,50 @@ def test_cosmic_dialog_wraps_content_for_alert_dialog_width():
     assert "content = ft.Container(content=content, width=width)" in dialog_source
     assert 'kwargs["width"]' not in dialog_source
     assert '"width": width' not in dialog_source
+
+
+def test_settings_dialog_uses_centered_compact_window_and_fields():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        start = text.rindex("def open_settings(e):")
+        match = re.search(r"\n {12}(?:async )?def ", text[start + 1:])
+        assert match is not None
+        block = text[start:start + 1 + match.start()]
+        assert (
+            'settings_width = min(420, max(280, int((page.width or 0) - 40))) '
+            "if (page.width or 0) else 420"
+        ) in block, name
+        for field_line in (
+            'name_field = field(p, label="Новое имя", value=current_name, width=settings_width)',
+            'current_pass_field = field(p, label="Текущий пароль", password=True, '
+            'can_reveal_password=True, hint_text="Нужен только для смены пароля", width=settings_width)',
+            'pass_field = field(p, label="Новый пароль", password=True, '
+            'can_reveal_password=True, hint_text="Оставьте пустым, чтобы не менять", width=settings_width)',
+        ):
+            assert field_line in block, (name, field_line)
+        assert "expand=True)" not in block, name
+        assert "width=settings_width," in block, name
+
+
+def test_admin_key_dialog_uses_centered_compact_window_and_field():
+    root = Path(__file__).resolve().parents[1] / "src"
+    for name in ("main.py", "main_web.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        start = text.index("async def ask_admin_key(")
+        match = re.search(r"\n {4}def ", text[start + 1:])
+        assert match is not None
+        block = text[start:start + 1 + match.start()]
+        assert (
+            'key_dialog_width = min(420, max(280, int((page.width or 0) - 40))) '
+            "if (page.width or 0) else 420"
+        ) in block, name
+        assert (
+            'key_field = field(p, label="Админ-ключ", password=True, '
+            "can_reveal_password=True, width=key_dialog_width)"
+        ) in block, name
+        assert "expand=True)" not in block, name
+        assert "width=key_dialog_width," in block, name
 
 
 def test_database_rules_validate_video_and_deleted_for_fields():

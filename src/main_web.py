@@ -1097,7 +1097,8 @@ def main(page: ft.Page):
         loop = asyncio.get_running_loop()
         fut = loop.create_future()
         p = palette(page.theme_mode == ft.ThemeMode.DARK)
-        key_field = field(p, label="Админ-ключ", password=True, can_reveal_password=True, expand=True)
+        key_dialog_width = min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420
+        key_field = field(p, label="Админ-ключ", password=True, can_reveal_password=True, width=key_dialog_width)
         err_text = ft.Text("", color=p["ink"], size=12, visible=False, font_family=FONT_BODY)
 
         def close(result):
@@ -1136,6 +1137,7 @@ def main(page: ft.Page):
                 err_text,
             ], tight=True, spacing=8),
             p,
+            width=key_dialog_width,
             actions=[
                 ghost_button("Отмена", p, on_click=cancel),
                 primary_button("Открыть", p, on_click=lambda e: page.run_task(submit, e)),
@@ -4286,9 +4288,10 @@ def main(page: ft.Page):
 
             def open_settings(e):
                 p = palette(page.theme_mode == ft.ThemeMode.DARK)
-                name_field = field(p, label="Новое имя", value=current_name, expand=True)
-                current_pass_field = field(p, label="Текущий пароль", password=True, can_reveal_password=True, hint_text="Нужен только для смены пароля", expand=True)
-                pass_field = field(p, label="Новый пароль", password=True, can_reveal_password=True, hint_text="Оставьте пустым, чтобы не менять", expand=True)
+                settings_width = min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420
+                name_field = field(p, label="Новое имя", value=current_name, width=settings_width)
+                current_pass_field = field(p, label="Текущий пароль", password=True, can_reveal_password=True, hint_text="Нужен только для смены пароля", width=settings_width)
+                pass_field = field(p, label="Новый пароль", password=True, can_reveal_password=True, hint_text="Оставьте пустым, чтобы не менять", width=settings_width)
                 settings_error = ft.Text("", color=p["ink"], size=13, font_family=FONT_BODY, no_wrap=False, visible=False)
                 error_banner = ft.Container(
                     content=ft.Row([
@@ -4299,6 +4302,7 @@ def main(page: ft.Page):
                     border=ft.Border.all(1, p["line_strong"]),
                     padding=ft.Padding.symmetric(horizontal=12, vertical=10),
                     border_radius=14,
+                    width=settings_width,
                     visible=False,
                 )
 
@@ -4432,7 +4436,7 @@ def main(page: ft.Page):
                         error_banner,
                     ], tight=True, spacing=10),
                     p,
-                    width=min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420,
+                    width=settings_width,
                     actions=[
                         ghost_button("Закрыть", p, on_click=close_settings),
                         primary_button("Сохранить", p, on_click=lambda e: page.run_task(save_settings, e)),
