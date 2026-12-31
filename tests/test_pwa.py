@@ -108,6 +108,7 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
 
     pwa = (web / "aiva-pwa.js").read_text(encoding="utf-8")
     assert "localStorage.removeItem('flet_messenger_session')" in pwa
+    assert "localStorage.removeItem('aiva_web_session')" not in pwa
     assert "deleteDatabase('aivaSession')" in pwa
     assert "new URL('sw.js', document.baseURI)" in pwa
     assert "serviceWorker.register" in pwa
@@ -120,9 +121,14 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
     assert media == (add_pwa.MEDIA_SOURCE_PATH).read_text(encoding="utf-8")
     for snippet in (
         "window.AivaMedia",
+        "window.AivaStorage",
         "attachPort",
         "MessageChannel",
         "python-worker",
+        "storage_get",
+        "storage_set",
+        "storage_remove",
+        "localStorage",
         "navigator.mediaDevices",
         "getUserMedia",
         "MediaRecorder",
@@ -199,8 +205,12 @@ def test_process_injects_media_bridge_into_python_worker(tmp_path):
     assert text.count(add_pwa.MEDIA_WORKER_MARKER) == 1
     for snippet in (
         "self.AivaMedia",
+        "self.AivaStorage",
         "aivaMediaPort",
         "previousOnMessage",
+        "storage_get",
+        "storage_set",
+        "storage_remove",
         "isSupported",
         "isActive",
         "snapshot",

@@ -326,6 +326,24 @@
     }
   }
 
+  function storageGet(key) {
+    if (!window.localStorage) throw new Error('localStorage unavailable');
+    var value = window.localStorage.getItem(String(key));
+    return value === null || value === undefined ? null : String(value);
+  }
+
+  function storageSet(key, value) {
+    if (!window.localStorage) throw new Error('localStorage unavailable');
+    window.localStorage.setItem(String(key), String(value));
+    return true;
+  }
+
+  function storageRemove(key) {
+    if (!window.localStorage) throw new Error('localStorage unavailable');
+    window.localStorage.removeItem(String(key));
+    return true;
+  }
+
   function attachPort(port) {
     if (!port || typeof port.postMessage !== 'function') return;
     var snapshotTimer = null;
@@ -429,6 +447,30 @@
         sendState();
         stopSnapshotTimerIfIdle();
         reply(id, method, {});
+        return;
+      }
+      if (method === 'storage_get') {
+        try {
+          reply(id, method, { value: storageGet(args[0]) });
+        } catch (error) {
+          fail(id, method, makeError('storage', describeError(error)));
+        }
+        return;
+      }
+      if (method === 'storage_set') {
+        try {
+          reply(id, method, { value: storageSet(args[0], args[1]) });
+        } catch (error) {
+          fail(id, method, makeError('storage', describeError(error)));
+        }
+        return;
+      }
+      if (method === 'storage_remove') {
+        try {
+          reply(id, method, { value: storageRemove(args[0]) });
+        } catch (error) {
+          fail(id, method, makeError('storage', describeError(error)));
+        }
       }
     };
     sendState();
@@ -442,6 +484,24 @@
     isActive: isActive,
     snapshot: snapshot,
     attachPort: attachPort,
+  };
+
+  window.AivaStorage = {
+    get: function (key) {
+      return Promise.resolve().then(function () {
+        return storageGet(key);
+      });
+    },
+    set: function (key, value) {
+      return Promise.resolve().then(function () {
+        return storageSet(key, value);
+      });
+    },
+    remove: function (key) {
+      return Promise.resolve().then(function () {
+        return storageRemove(key);
+      });
+    },
   };
 
   var NativeWorker = window.Worker;

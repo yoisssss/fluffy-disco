@@ -151,9 +151,24 @@ function makeEnv(options = {}) {
     },
   };
 
+  const storageData = options.storageData || {};
+  const localStorage = {
+    getItem(key) {
+      return Object.prototype.hasOwnProperty.call(storageData, key)
+        ? storageData[key]
+        : null;
+    },
+    setItem(key, value) {
+      storageData[key] = String(value);
+    },
+    removeItem(key) {
+      delete storageData[key];
+    },
+  };
   const window = {
     isSecureContext: options.secure !== false,
     MediaRecorder: options.noRecorder ? undefined : FakeRecorder,
+    localStorage,
     setTimeout,
     clearTimeout,
     setInterval,
@@ -366,6 +381,53 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     port.onmessage({ data: { id: 9, method: 'cancel', args: ['circle'] } });
     await delay(10);
     assert.ok(received.find((message) => message.id === 9 && message.ok));
+
+    port.onmessage({
+      data: { id: 10, method: 'storage_set', args: ['aiva_web_session', '{"token":"t"}'] },
+    });
+    await delay(10);
+    assert.ok(received.find((message) => message.id === 10 && message.ok));
+    assert.strictEqual(env.window.localStorage.getItem('aiva_web_session'), '{"token":"t"}');
+
+    port.onmessage({
+      data: { id: 11, method: 'storage_get', args: ['aiva_web_session'] },
+    });
+    await delay(10);
+    reply = received.find((message) => message.id === 11);
+    assert.ok(reply && reply.ok);
+    assert.strictEqual(reply.value, '{"token":"t"}');
+
+    port.onmessage({
+      data: { id: 12, method: 'storage_remove', args: ['aiva_web_session'] },
+    });
+    await delay(10);
+    assert.ok(received.find((message) => message.id === 12 && message.ok));
+
+    port.onmessage({
+      data: { id: 13, method: 'storage_get', args: ['aiva_web_session'] },
+    });
+    await delay(10);
+    reply = received.find((message) => message.id === 13);
+    assert.ok(reply && reply.ok);
+    assert.strictEqual(reply.value, null);
+  }
+
+  {
+    const sharedStorage = {};
+    const first = makeEnv({ storageData: sharedStorage });
+    assert.ok(first.window.AivaStorage);
+    assert.strictEqual(await first.window.AivaStorage.get('aiva_web_session'), null);
+    await first.window.AivaStorage.set('aiva_web_session', '{"token":"persisted"}');
+    const reloaded = makeEnv({ storageData: sharedStorage });
+    assert.strictEqual(
+      await reloaded.window.AivaStorage.get('aiva_web_session'),
+      '{"token":"persisted"}'
+    );
+    await reloaded.window.AivaStorage.remove('aiva_web_session');
+    assert.strictEqual(
+      await reloaded.window.AivaStorage.get('aiva_web_session'),
+      null
+    );
   }
 
   console.log('aiva-media.js helper tests passed');

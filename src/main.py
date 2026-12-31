@@ -269,7 +269,7 @@ def _web_media_error_message(ex, fallback):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.7.2"
+APP_VERSION = "beta-0.7.4"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"

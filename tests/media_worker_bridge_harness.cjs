@@ -119,6 +119,43 @@ function flush() {
     return true;
   });
 
+  const storage = context.AivaStorage;
+  assert.ok(storage);
+  const setPromise = storage.set('aiva_web_session', '{"token":"t"}');
+  const setRequest = port.sent.pop();
+  assert.strictEqual(setRequest.method, 'storage_set');
+  assert.deepStrictEqual(Array.from(setRequest.args), [
+    'aiva_web_session',
+    '{"token":"t"}',
+  ]);
+  port.onmessage({
+    data: { id: setRequest.id, method: 'storage_set', ok: true, value: true },
+  });
+  assert.strictEqual(await setPromise, true);
+
+  const getPromise = storage.get('aiva_web_session');
+  const getRequest = port.sent.pop();
+  assert.strictEqual(getRequest.method, 'storage_get');
+  assert.deepStrictEqual(Array.from(getRequest.args), ['aiva_web_session']);
+  port.onmessage({
+    data: {
+      id: getRequest.id,
+      method: 'storage_get',
+      ok: true,
+      value: '{"token":"t"}',
+    },
+  });
+  assert.strictEqual(await getPromise, '{"token":"t"}');
+
+  const removePromise = storage.remove('aiva_web_session');
+  const removeRequest = port.sent.pop();
+  assert.strictEqual(removeRequest.method, 'storage_remove');
+  assert.deepStrictEqual(Array.from(removeRequest.args), ['aiva_web_session']);
+  port.onmessage({
+    data: { id: removeRequest.id, method: 'storage_remove', ok: true, value: true },
+  });
+  assert.strictEqual(await removePromise, true);
+
   console.log('media worker bridge tests passed');
 })().catch((error) => {
   console.error(error);

@@ -98,6 +98,18 @@
     },
   };
 
+  self.AivaStorage = {
+    get: function (key) {
+      return call('storage_get', [key]);
+    },
+    set: function (key, value) {
+      return call('storage_set', [key, value]);
+    },
+    remove: function (key) {
+      return call('storage_remove', [key]);
+    },
+  };
+
   var previousOnMessage = self.onmessage;
   self.onmessage = function (event) {
     var data = event && event.data;

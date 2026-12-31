@@ -1001,14 +1001,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_7_2():
+def test_current_release_version_is_beta_0_7_4():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.7.2"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.2"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.2"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.7.4"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.4"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.4"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.7.2 -> 0.7.2" in ios_workflow
+    assert "beta-0.7.4 -> 0.7.4" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1236,8 +1236,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.2"
-    assert cmd[cmd.index("--file-version") + 1] == "0.7.2.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.4"
+    assert cmd[cmd.index("--file-version") + 1] == "0.7.4.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1964,14 +1964,13 @@ def test_database_rules_gate_chat_and_protect_reactions_and_deletions():
     assert "(',' + root.child('settings/verified').val() + ',').contains(',' + auth.uid + ',')" in rules["messages"][".read"]
 
 
-def test_web_client_keeps_session_in_memory_and_admin_session_uses_salt():
+def test_web_client_persists_session_via_browser_storage_and_admin_session_uses_salt():
     root = Path(__file__).resolve().parents[1]
     web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
     native = (root / "src" / "main.py").read_text(encoding="utf-8")
     for forbidden in (
         "\nimport js\n",
         "session_store",
-        "SESSION_KEY =",
         "storage.setItem",
         "storage.getItem",
         "aivaIdbSet",
@@ -1981,12 +1980,17 @@ def test_web_client_keeps_session_in_memory_and_admin_session_uses_salt():
     ):
         assert forbidden not in web, forbidden
     for snippet in (
-        "web_session = None",
+        'WEB_SESSION_STORAGE_KEY = "aiva_web_session"',
+        "def _web_storage_api():",
+        'getattr(js, "AivaStorage", None)',
+        "api = _web_storage_api()",
+        "await api.set(WEB_SESSION_STORAGE_KEY, json.dumps(payload_fields, ensure_ascii=False))",
+        "parse_session_payload(await api.get(WEB_SESSION_STORAGE_KEY))",
+        "await api.remove(WEB_SESSION_STORAGE_KEY)",
         "web_session = dict(payload_fields)",
         "return dict(web_session) if web_session else None",
-        "web_session = None",
     ):
-        assert snippet in web
+        assert snippet in web, snippet
     for source in (native, web):
         assert "settings/admin_key_salt.json" in source
         assert "parse_admin_key_salt(salt_metadata)" in source

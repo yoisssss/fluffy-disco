@@ -104,8 +104,8 @@ DOMAIN_GUARD_SOURCE = """'use strict';
 # удаляет refresh token, который старые веб-сборки хранили в браузере.
 PWA_SCRIPT_SOURCE = """'use strict';
 
-// Одноразовая очистка устаревшего хранилища сессии (новый клиент держит
-// refresh token только в памяти страницы и не восстанавливает его отсюда).
+// Одноразовая очистка устаревшего хранилища старого клиента. Актуальная
+// сессия лежит под отдельным ключом aiva_web_session и не удаляется.
 (function () {
   try {
     window.localStorage.removeItem('flet_messenger_session');
