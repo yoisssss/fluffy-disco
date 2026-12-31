@@ -1,0 +1,12 @@
+flet[all]==1.1.4
+flet-notifications==1.1.4
+flet-video==1.1.4
+flet-audio==1.1.4
+flet-audio-recorder==1.1.4
+flet-camera==1.1.4
+flet-permission-handler==1.1.4
+pillow
+packaging>=25.0
+pyrebase4
+cryptography
+pycryptodome

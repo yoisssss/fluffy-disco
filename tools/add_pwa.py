@@ -153,6 +153,9 @@ CONNECT_SRC = (
     "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app",
     "https://dns.google",
     "https://dns.alidns.com",
+    # flet publish загружает Python-зависимости в браузер через micropip.
+    "https://pypi.org",
+    "https://files.pythonhosted.org",
 )
 INLINE_SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.IGNORECASE | re.DOTALL)
 CSP_META_RE = re.compile(
@@ -295,8 +298,8 @@ def write_if_changed(path, text):
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def process(root):
-    web = Path(root) / WEB
+def process_web(web):
+    web = Path(web)
     index = web / "index.html"
     if not index.is_file():
         raise SystemExit(f"Web index.html not found: {index}")
@@ -322,6 +325,10 @@ def process(root):
     create_apple_touch_icon(web)
     write_if_changed(web / "sw.js", SW_SOURCE)
     print(f"PWA metadata ready: manifest, {icon_count} icons, Apple meta tags, 180px touch icon, {PWA_SCRIPT}, sw.js, CSP")
+
+
+def process(root):
+    process_web(Path(root) / WEB)
 
 
 def main():
