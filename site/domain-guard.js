@@ -1,10 +1,9 @@
 (() => {
   'use strict';
 
-  // Direct visits to the GitHub Pages landing are sent to the official domain.
-  // The custom domains are FreeDNS framesets, so inside them the page still
-  // runs on yoisssss.github.io; ancestorOrigins/referrer tell us whether the
-  // outer page is one of the allowed domains.
+  // Direct visits to the GitHub Pages landing are sent to the HTTPS Pages site.
+  // The legacy FreeDNS framesets still load the page on yoisssss.github.io, so
+  // ancestorOrigins/referrer tell us whether the outer page is one of them.
   const GITHUB_PAGES_HOST = 'yoisssss.github.io';
   const ALLOWED_FRAME_HOSTS = ['aiva.strangled.net', 'aiva.jumpingcrab.com'];
   const hostOf = (value) => {
@@ -33,6 +32,6 @@
     return !checked;
   };
   if (hostOf(window.location.href) === GITHUB_PAGES_HOST && !isInsideAllowedFrame()) {
-    window.location.replace('http://aiva.jumpingcrab.com/');
+    window.location.replace('https://aiva-4fv.pages.dev/site/');
   }
 })();

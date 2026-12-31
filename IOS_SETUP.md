@@ -4,7 +4,7 @@
 
 Скачать последнюю версию можно здесь:
 
-- на лендинге: <http://aiva.jumpingcrab.com/> → карточка **iPhone**;
+- на лендинге: <https://aiva-4fv.pages.dev/site/> → карточка **iPhone**;
 - напрямую: <https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa>;
 - на странице релизов: <https://github.com/yoisssss/fluffy-disco/releases/latest>.
 
@@ -33,7 +33,7 @@ Developer Program позволяет подписывать дольше.
 
 Если не хочется возиться с подписью, Aiva можно установить как веб-приложение:
 
-1. Открыть <http://aiva.strangled.net/> в **Safari**.
+1. Открыть <https://aiva-4fv.pages.dev/> в **Safari**.
 2. Нажать **Поделиться** → **На экран «Домой»**.
 3. Оставить имя **Aiva** и нажать **Добавить**.
 

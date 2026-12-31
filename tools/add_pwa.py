@@ -94,7 +94,7 @@ DOMAIN_GUARD_SOURCE = """'use strict';
 
   if (hostOf(window.location.href) !== GITHUB_PAGES_HOST || isInsideAllowedFrame()) return;
   var landing = window.location.pathname.indexOf('/fluffy-disco/site') === 0;
-  window.location.replace(landing ? 'http://aiva.jumpingcrab.com/' : 'http://aiva.strangled.net/');
+  window.location.replace(landing ? 'https://aiva-4fv.pages.dev/site/' : 'https://aiva-4fv.pages.dev/');
 })();
 """
 

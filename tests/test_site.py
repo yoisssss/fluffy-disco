@@ -14,9 +14,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-PAGES_LANDING_URL = "https://yoisssss.github.io/fluffy-disco/site/"
-SITE_URL = "http://aiva.strangled.net/"
-WEB_APP_URL = "http://aiva.strangled.net/"
+SITE_URL = "https://aiva-4fv.pages.dev/site/"
+WEB_APP_URL = "https://aiva-4fv.pages.dev/"
 LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
 LANDING_CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
@@ -134,10 +133,9 @@ def test_landing_page_structure_assets_and_metadata():
     csp = root.find("meta", http_equiv="Content-Security-Policy")
     assert csp.attrs["content"] == LANDING_CSP
     assert root.find("meta", name="referrer").attrs["content"] == "strict-origin-when-cross-origin"
-    # og:image must stay on the direct GitHub Pages asset URL: the custom
-    # domain currently frames the app and returns frameset HTML for paths.
+    # og:image lives on the HTTPS landing itself, which serves assets directly.
     assert root.find("meta", property="og:image").attrs["content"] == (
-        PAGES_LANDING_URL + "assets/blackhole-poster.jpg"
+        SITE_URL + "assets/blackhole-poster.jpg"
     )
 
     # The black hole animation is the fixed hero/background layer.
@@ -218,7 +216,7 @@ def test_landing_page_structure_assets_and_metadata():
         "aiva.jumpingcrab.com",
         "ancestorOrigins",
         "document.referrer",
-        "http://aiva.jumpingcrab.com/",
+        "https://aiva-4fv.pages.dev/site/",
         "window.location.replace",
     ):
         assert snippet in guard, snippet
@@ -300,7 +298,7 @@ def test_features_releases_and_footer_match_the_brief():
     rel = web.attrs.get("rel", "").split()
     assert "noopener" in rel and "noreferrer" in rel
     assert "PWA" in web.text()
-    assert "aiva.strangled.net" in web.text()
+    assert "aiva-4fv.pages.dev" in web.text()
 
     all_text = root.text()
     assert "{{APP_VERSION}}" in all_text
