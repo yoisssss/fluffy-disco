@@ -1001,14 +1001,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_7_4():
+def test_current_release_version_is_beta_0_7_5():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.7.4"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.4"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.4"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.7.5"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.5"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.7.5"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.7.4 -> 0.7.4" in ios_workflow
+    assert "beta-0.7.5 -> 0.7.5" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1236,8 +1236,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.4"
-    assert cmd[cmd.index("--file-version") + 1] == "0.7.4.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.5"
+    assert cmd[cmd.index("--file-version") + 1] == "0.7.5.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -1569,6 +1569,37 @@ def test_admin_key_dialog_uses_centered_compact_window_and_field():
         ) in block, name
         assert "expand=True)" not in block, name
         assert "width=key_dialog_width," in block, name
+
+
+def test_admin_key_dialog_defers_stale_version_reset_and_blocks_duplicates():
+    root = Path(__file__).resolve().parents[1] / "src"
+    native = (root / "main.py").read_text(encoding="utf-8")
+    web = (root / "main_web.py").read_text(encoding="utf-8")
+    for name, text in (("main.py", native), ("main_web.py", web)):
+        assert "admin_dialog_open = False" in text, name
+        assert "admin_dialog_future = None" in text, name
+        assert "def is_admin_flow_active():" in text, name
+        assert "return bool(admin_dialog_open or is_admin_session_active())" in text, name
+        start = text.index("async def ask_admin_key(")
+        match = re.search(r"\n {4}def ", text[start + 1:])
+        assert match is not None
+        block = text[start:start + 1 + match.start()]
+        for snippet in (
+            "nonlocal admin_dialog_open, admin_dialog_future",
+            "if admin_dialog_future is not None and not admin_dialog_future.done():",
+            "return await admin_dialog_future",
+            "admin_dialog_open = True",
+            "admin_dialog_future = fut",
+            "admin_dialog_open = False",
+            "admin_dialog_future = None",
+        ):
+            assert snippet in block, (name, snippet)
+    native_update = native.split("async def check_update():", 1)[1].split("async def load_verified", 1)[0]
+    assert "if is_version_stale(APP_VERSION, db_ver):" in native_update
+    assert "if is_admin_flow_active():" in native_update
+    assert native_update.index("if is_admin_flow_active():") < native_update.index("await show_version_expired()")
+    web_poll = web.split("async def poll_messages", 1)[1]
+    assert "if await version_is_stale_now() and not is_admin_flow_active():" in web_poll
 
 
 def test_database_rules_validate_video_and_deleted_for_fields():

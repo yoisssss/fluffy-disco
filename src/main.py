@@ -269,7 +269,7 @@ def _web_media_error_message(ex, fallback):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.7.4"
+APP_VERSION = "beta-0.7.5"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -447,6 +447,8 @@ def main(page: ft.Page):
     # Админ-сессия живёт только в памяти: ключ и сессия не сохраняются на устройстве.
     admin_session_until = 0.0
     admin_session_uid = ""
+    admin_dialog_open = False
+    admin_dialog_future = None
 
     is_web_app = False
     notify_state = {
@@ -1635,9 +1637,13 @@ def main(page: ft.Page):
             return False
         try:
             if is_version_stale(APP_VERSION, db_ver):
+                if is_admin_flow_active():
+                    return False
                 update_prompted = True
                 await show_version_expired()
                 return True
+            if is_admin_flow_active():
+                return False
             if version_tuple(db_ver) > version_tuple(APP_VERSION) and not update_prompted:
                 update_prompted = True
                 show_update_dialog(str(db_ver))
@@ -2150,6 +2156,12 @@ def main(page: ft.Page):
             and admin_session_until > time.time()
         )
 
+    def is_admin_flow_active():
+        # Пока админ вводит ключ или открыл админ-панель, нельзя сбрасывать
+        # авторизацию экраном устаревшей версии: иначе PUT админ-сессии
+        # уходит без токена и пользователь видит ложное «Неверный админ-ключ».
+        return bool(admin_dialog_open or is_admin_session_active())
+
     async def create_admin_session(key):
         nonlocal admin_session_until, admin_session_uid
         key = (key or "").strip()
@@ -2193,16 +2205,22 @@ def main(page: ft.Page):
                 log.debug("end_admin_session: %s", ex)
 
     async def ask_admin_key(reason=None):
+        nonlocal admin_dialog_open, admin_dialog_future
         if is_admin_session_active():
             return True
+        if admin_dialog_future is not None and not admin_dialog_future.done():
+            return await admin_dialog_future
         loop = asyncio.get_running_loop()
         fut = loop.create_future()
+        admin_dialog_open = True
+        admin_dialog_future = fut
         p = palette(page.theme_mode == ft.ThemeMode.DARK)
         key_dialog_width = min(420, max(280, int((page.width or 0) - 40))) if (page.width or 0) else 420
         key_field = field(p, label="Админ-ключ", password=True, can_reveal_password=True, width=key_dialog_width)
         err_text = ft.Text("", color=p["ink"], size=12, visible=False, font_family=FONT_BODY)
 
         def close(result):
+            nonlocal admin_dialog_open, admin_dialog_future
             try:
                 dlg.open = False
                 if dlg in page.overlay:
@@ -2210,6 +2228,9 @@ def main(page: ft.Page):
                 page.update()
             except Exception:
                 pass
+            admin_dialog_open = False
+            if admin_dialog_future is fut:
+                admin_dialog_future = None
             if not fut.done():
                 fut.set_result(result)
 
