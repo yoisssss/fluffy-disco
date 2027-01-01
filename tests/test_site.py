@@ -14,8 +14,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
-SITE_URL = "https://aiva-4fv.pages.dev/site/"
-WEB_APP_URL = "https://aiva-4fv.pages.dev/"
+SITE_URL = "https://aiva.strangled.net/site/"
+WEB_APP_URL = "https://aiva.strangled.net/"
 LATEST = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/"
 LANDING_CSP = (
     "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; "
@@ -216,7 +216,7 @@ def test_landing_page_structure_assets_and_metadata():
         "aiva.jumpingcrab.com",
         "ancestorOrigins",
         "document.referrer",
-        "https://aiva-4fv.pages.dev/site/",
+        "https://aiva.strangled.net/site/",
         "window.location.replace",
     ):
         assert snippet in guard, snippet
@@ -298,7 +298,7 @@ def test_features_releases_and_footer_match_the_brief():
     rel = web.attrs.get("rel", "").split()
     assert "noopener" in rel and "noreferrer" in rel
     assert "PWA" in web.text()
-    assert "aiva-4fv.pages.dev" in web.text()
+    assert "aiva.strangled.net" in web.text()
 
     all_text = root.text()
     assert "{{APP_VERSION}}" in all_text
@@ -448,8 +448,10 @@ def test_pages_workflow_publishes_site_beside_the_web_app():
     assert prepare_at < compile_at < ast_at < build_at < spinner_at < pwa_at < landing_at
     assert copy_at < inject_at < sha_dir_at < upload_at
     assert "path: build/web" in workflow
-    assert "flet build web --yes --base-url /fluffy-disco/" in workflow
+    assert "flet build web --yes --base-url / --route-url-strategy hash --no-cdn" in workflow
     assert "--no-cdn" in workflow
+    assert "aiva.strangled.net" in workflow
+    assert "build/web/CNAME" in workflow
     assert "tools/prepare_site.py" in workflow
     assert "releases/latest/download/${name}.sha256" in workflow
     assert "build/web/site/releases.json" in workflow

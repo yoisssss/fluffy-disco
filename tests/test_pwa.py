@@ -155,8 +155,8 @@ def test_process_adds_pwa_metadata_icon_safe_service_worker_and_csp(tmp_path):
         "ancestorOrigins",
         "document.referrer",
         "/fluffy-disco/site",
-        "https://aiva-4fv.pages.dev/site/",
-        "https://aiva-4fv.pages.dev/",
+        "https://aiva.strangled.net/site/",
+        "https://aiva.strangled.net/",
         "window.location.replace",
     ):
         assert snippet in guard, snippet

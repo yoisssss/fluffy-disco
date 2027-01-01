@@ -1127,7 +1127,7 @@ def test_stale_version_lockout_gate_in_native_and_web_clients():
     assert "if await version_is_stale_now():" in web
     assert "last_version_check" in web
     assert "await show_version_expired()" in web
-    assert 'WEB_UPDATE_URL = "https://yoisssss.github.io/fluffy-disco/"' in web
+    assert 'WEB_UPDATE_URL = "https://aiva.strangled.net/"' in web
 
 
 def test_ios_workflow_posts_telegram_after_ipa_build():

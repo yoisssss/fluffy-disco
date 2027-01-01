@@ -36,11 +36,11 @@ function check(name, options, expected) {
 }
 
 if (mode === 'app') {
-  check('direct root', { href: 'https://yoisssss.github.io/fluffy-disco/' }, 'https://aiva-4fv.pages.dev/');
+  check('direct root', { href: 'https://yoisssss.github.io/fluffy-disco/' }, 'https://aiva.strangled.net/');
   check(
     'direct landing',
     { href: 'https://yoisssss.github.io/fluffy-disco/site/' },
-    'https://aiva-4fv.pages.dev/site/'
+    'https://aiva.strangled.net/site/'
   );
   check(
     'strangled frame',
@@ -82,13 +82,13 @@ if (mode === 'app') {
       topSelf: false,
       ancestors: ['https://evil.example'],
     },
-    'https://aiva-4fv.pages.dev/'
+    'https://aiva.strangled.net/'
   );
 } else {
   check(
     'direct landing',
     { href: 'https://yoisssss.github.io/fluffy-disco/site/' },
-    'https://aiva-4fv.pages.dev/site/'
+    'https://aiva.strangled.net/site/'
   );
   check(
     'strangled frame',
@@ -130,7 +130,7 @@ if (mode === 'app') {
       topSelf: false,
       ancestors: ['https://evil.example'],
     },
-    'https://aiva-4fv.pages.dev/site/'
+    'https://aiva.strangled.net/site/'
   );
 }
 

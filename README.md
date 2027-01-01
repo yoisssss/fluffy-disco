@@ -40,10 +40,10 @@
 
 | Платформа | Формат | Как получить |
 |---|---|---|
-| **Windows 10/11 x64** | `aiva-windows.exe` — портативный однофайловый EXE, без установки | [Лендинг](https://aiva-4fv.pages.dev/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe) · [Инструкция](WINDOWS_SETUP.md) |
-| **Android** | `messenger.apk` | [Лендинг](https://aiva-4fv.pages.dev/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk) |
-| **iPhone** | `aiva-ios.ipa` без подписи | [Лендинг](https://aiva-4fv.pages.dev/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa) · [Инструкция](IOS_SETUP.md) |
-| **Веб-версия / PWA** | Сайт `aiva-4fv.pages.dev` | [Открыть](https://aiva-4fv.pages.dev/) · [Подробности](SITE.md) |
+| **Windows 10/11 x64** | `aiva-windows.exe` — портативный однофайловый EXE, без установки | [Лендинг](https://aiva.strangled.net/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe) · [Инструкция](WINDOWS_SETUP.md) |
+| **Android** | `messenger.apk` | [Лендинг](https://aiva.strangled.net/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk) |
+| **iPhone** | `aiva-ios.ipa` без подписи | [Лендинг](https://aiva.strangled.net/site/) · [Прямая ссылка](https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-ios.ipa) · [Инструкция](IOS_SETUP.md) |
+| **Веб-версия / PWA** | Сайт `aiva.strangled.net` | [Открыть](https://aiva.strangled.net/) · [Подробности](SITE.md) |
 
 - **Windows**: просто скачайте и запустите EXE. Если SmartScreen предупредит, нажмите «Подробнее» → «Выполнить в любом случае» — файл без цифровой подписи.
 - **Android**: скачайте APK, откройте и разрешите установку из этого источника.
@@ -62,7 +62,7 @@
 
 ## 🔐 Полезно знать
 
-- Лендинг открывается на `https://aiva-4fv.pages.dev/site/`, веб-версия — на `https://aiva-4fv.pages.dev/` (HTTPS, Cloudflare Pages), а прямые заходы на GitHub Pages перенаправляются туда. HTTPS даёт защищённый контекст, поэтому в браузере работают запись голосовых и кружков. Старые адреса FreeDNS (`aiva.strangled.net`, `aiva.jumpingcrab.com`) остаются только как HTTP-фреймсеты и защищённого контекста не дают.
+- Лендинг открывается на `https://aiva.strangled.net/site/`, веб-версия — на `https://aiva.strangled.net/` (HTTPS, GitHub Pages), а прямые заходы на GitHub Pages перенаправляются туда. HTTPS даёт защищённый контекст, поэтому в браузере работают запись голосовых и кружков.
 - Пароль от аккаунта и личные данные стоит держать при себе: не отправляйте их в чаты и не прикладывайте к issue.
 - Для работы Aiva нужен интернет; при техработах приложение показывает экран «Технические работы» и само возвращает вход, когда всё снова доступно.
 

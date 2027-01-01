@@ -32,6 +32,6 @@
     return !checked;
   };
   if (hostOf(window.location.href) === GITHUB_PAGES_HOST && !isInsideAllowedFrame()) {
-    window.location.replace('https://aiva-4fv.pages.dev/site/');
+    window.location.replace('https://aiva.strangled.net/site/');
   }
 })();
