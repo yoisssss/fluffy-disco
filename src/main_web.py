@@ -265,7 +265,7 @@ def _web_media_error_message(ex, fallback):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.7.5"
+APP_VERSION = "beta-0.8.0"
 WEB_SESSION_STORAGE_KEY = "aiva_web_session"
 WEB_UPDATE_URL = "https://yoisssss.github.io/fluffy-disco/"
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"

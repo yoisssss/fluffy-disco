@@ -133,6 +133,16 @@ from aiva_core import (  # noqa: E402
     with_auth_param,
 )
 
+from aiva_offline import (  # noqa: E402
+    OfflineStore,
+    build_outbox_payload,
+    clear_all_offline_data,
+    merge_remote_snapshot,
+    new_message_id,
+    offline_root,
+    sanitize_outbox_payload,
+)
+
 DB = "https://example.firebaseio.com"
 
 
@@ -1001,14 +1011,14 @@ def test_database_rules_validate_file_field():
         assert "base64" in rule
 
 
-def test_current_release_version_is_beta_0_7_5():
+def test_current_release_version_is_beta_0_8_0():
     root = Path(__file__).resolve().parents[1]
-    assert 'version = "beta-0.7.5"' in (root / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.5"' in (root / "src" / "main.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "beta-0.7.5"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    assert 'version = "beta-0.8.0"' in (root / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.8.0"' in (root / "src" / "main.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "beta-0.8.0"' in (root / "src" / "main_web.py").read_text(encoding="utf-8")
     ios_workflow = (root / ".github" / "workflows" / "build-ios.yml").read_text(encoding="utf-8")
     assert "10 + ord(num.group(2)) - ord('a')" in ios_workflow
-    assert "beta-0.7.5 -> 0.7.5" in ios_workflow
+    assert "beta-0.8.0 -> 0.8.0" in ios_workflow
     assert "com.yoisss.aiva" in ios_workflow
     assert "com.nonghyup.nheconomy.mdm" not in ios_workflow
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
@@ -1236,8 +1246,8 @@ def test_windows_portable_packaging_helpers(tmp_path, monkeypatch):
     assert cmd[cmd.index("--name") + 1] == "aiva-windows"
     assert cmd[cmd.index("--distpath") + 1] == str(out_dir.resolve())
     assert cmd[cmd.index("--product-name") + 1] == "Aiva"
-    assert cmd[cmd.index("--product-version") + 1] == "beta-0.7.5"
-    assert cmd[cmd.index("--file-version") + 1] == "0.7.5.0"
+    assert cmd[cmd.index("--product-version") + 1] == "beta-0.8.0"
+    assert cmd[cmd.index("--file-version") + 1] == "0.8.0.0"
     assert cmd[cmd.index("--company-name") + 1] == "yoisssss"
     assert "--icon" in cmd and cmd[cmd.index("--icon") + 1].endswith("aiva.ico")
     assert check is True
@@ -2427,3 +2437,249 @@ def test_web_recording_uses_browser_media_helper_in_both_clients():
         assert "await camera.start_video_recording()" in circle
         assert "await camera.stop_video_recording()" in circle
         assert "ftc.detect_video_extension(raw)" in circle
+
+
+def test_offline_root_uses_app_storage_data_and_clears_only_offline_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("FLET_APP_STORAGE_DATA", str(tmp_path))
+    assert offline_root() == tmp_path / "aiva_offline"
+
+    store = OfflineStore("secret-user-uid-12345", base_dir=tmp_path)
+    assert "secret-user-uid-12345" not in str(store.root.relative_to(tmp_path))
+    store.save_chat("global", {"m1": {"text": "hello", "timestamp": 1000}})
+    assert store.load_chat("global")["m1"]["text"] == "hello"
+
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    saved_file = downloads / "saved_by_user.txt"
+    saved_file.write_text("keep me", encoding="utf-8")
+
+    clear_all_offline_data(tmp_path)
+    assert not (tmp_path / "aiva_offline").exists()
+    assert saved_file.read_text(encoding="utf-8") == "keep me"
+
+
+def test_offline_store_roundtrip_meta_chat_and_outbox(tmp_path):
+    store = OfflineStore("uid-1", base_dir=tmp_path)
+    messages = {
+        "m1": {
+            "user": "Aiva",
+            "uid": "uid-1",
+            "text": "hello",
+            "timestamp": 1000,
+            "image": "data:image/png;base64,AAAA",
+        },
+        "service": {"timestamp": 1},
+    }
+    store.save_chat("chat/one", messages)
+    loaded = store.load_chat("chat/one")
+    assert list(loaded) == ["m1"]
+    assert loaded["m1"]["image"] == "data:image/png;base64,AAAA"
+
+    store.save_users({"u1": {"display_name": "One"}})
+    store.save_users({"u2": {"display_name": "Two"}})
+    store.save_peers({"u1": "One", "u2": "Two"})
+    store.save_verified(["u1", "u2"])
+    meta = store.load_meta()
+    assert meta["users"]["u1"]["display_name"] == "One"
+    assert meta["users"]["u2"]["display_name"] == "Two"
+    assert meta["peers"] == {"u1": "One", "u2": "Two"}
+    assert meta["verified"] == ["u1", "u2"]
+
+    second = OfflineStore("uid-2", base_dir=tmp_path)
+    assert second.load_chat("chat/one") == {}
+    assert second.load_meta()["peers"] == {}
+
+    items = [
+        {
+            "chat_id": "chat-a",
+            "message_id": "mid-1",
+            "created_at": 111,
+            "data": {"user": "Aiva", "uid": "uid-1", "text": "first"},
+            "status": "pending",
+            "error": "",
+        },
+        {
+            "chat_id": "chat-b",
+            "message_id": "mid-2",
+            "created_at": 222,
+            "data": {"user": "Aiva", "uid": "uid-1", "text": "second"},
+            "status": "failed",
+            "error": "HTTP 403",
+        },
+        {
+            "chat_id": "chat-c",
+            "message_id": "mid-3",
+            "data": {"text": ""},
+        },
+    ]
+    store.save_outbox(items)
+    loaded_items = store.load_outbox()
+    assert [item["message_id"] for item in loaded_items] == ["mid-1", "mid-2"]
+    assert [item["chat_id"] for item in loaded_items] == ["chat-a", "chat-b"]
+    assert loaded_items[1]["status"] == "failed"
+    store.save_outbox([])
+    assert not store.outbox_path.exists()
+
+    store.save_chat("chat/one", {})
+    assert store.load_chat("chat/one") == {}
+    store.clear()
+    assert not store.root.exists()
+
+
+def test_outbox_payload_sanitizes_all_message_types_and_sets_fresh_timestamp():
+    queued = {
+        "user": "Aiva",
+        "uid": "uid-1",
+        "text": "caption",
+        "timestamp": 123,
+        "_pending": True,
+        "image": "data:image/png;base64,AAAA",
+        "sticker": "sticker-1",
+        "video": {"url": "data:video/mp4;base64,AAAA", "duration": 1500},
+        "voice": {"url": "data:audio/mp4;base64,AAAA", "duration": 900},
+        "circle": {"url": "data:video/mp4;base64,AAAA", "duration": 2000},
+        "file": {
+            "name": "doc.txt",
+            "size": 3,
+            "type": "text/plain",
+            "data": "data:text/plain;base64,AAAA",
+        },
+        "reply_to": {"id": "m0", "user": "Other", "text": "question"},
+        "unexpected": "drop",
+    }
+    sanitized = sanitize_outbox_payload(queued)
+    assert "timestamp" not in sanitized
+    assert "_pending" not in sanitized
+    assert "unexpected" not in sanitized
+    for key in (
+        "user", "uid", "text", "image", "sticker", "video", "voice",
+        "circle", "file", "reply_to",
+    ):
+        assert sanitized[key] == queued[key], key
+    assert queued["timestamp"] == 123
+
+    first = build_outbox_payload({"data": sanitized, "created_at": 1000}, 5000)
+    second = build_outbox_payload({"data": sanitized}, 7000)
+    assert first["timestamp"] == 5000
+    assert second["timestamp"] == 7000
+    assert first["file"]["data"] == "data:text/plain;base64,AAAA"
+    assert first["reply_to"]["id"] == "m0"
+    assert "created_at" not in first
+    assert sanitized.get("timestamp") is None
+
+
+def test_merge_remote_snapshot_reconciles_deleted_messages_inside_window():
+    cache = {
+        "old": {"text": "old", "timestamp": 100},
+        "deleted": {"text": "gone", "timestamp": 650},
+        "kept": {"text": "kept", "timestamp": 600, "image": "data:image/png;base64,AAAA"},
+        "newer": {"text": "newer", "timestamp": 900},
+    }
+    remote = {
+        "kept": {"text": "edited", "timestamp": 600, "image": "data:image/png;base64,AAAA"},
+        "new": {"text": "new", "timestamp": 700},
+    }
+    merged = merge_remote_snapshot(cache, remote)
+    assert merged is cache
+    assert "deleted" not in cache
+    assert cache["old"]["text"] == "old"
+    assert cache["newer"]["text"] == "newer"
+    assert cache["kept"]["text"] == "edited"
+    assert cache["new"]["text"] == "new"
+    assert merge_remote_snapshot(cache, None) == {}
+    assert cache == {}
+
+
+def test_new_message_id_is_rtdb_safe_chronological_and_unique():
+    ids = [new_message_id() for _ in range(50)]
+    assert len(set(ids)) == 50
+    for message_id in ids:
+        assert re.fullmatch(r"[A-Za-z0-9_-]{1,64}", message_id)
+        assert len(message_id) == 20
+        assert message_id.startswith("-")
+
+    earlier = new_message_id(4_000_000_000_000)
+    later = new_message_id(4_000_000_000_001)
+    assert earlier < later
+    same_a = new_message_id(4_000_000_000_100)
+    same_b = new_message_id(4_000_000_000_100)
+    assert same_a < same_b
+
+
+def test_offline_mode_is_native_only_and_wired_into_main_client():
+    root = Path(__file__).resolve().parents[1]
+    native = (root / "src" / "main.py").read_text(encoding="utf-8")
+    web = (root / "src" / "main_web.py").read_text(encoding="utf-8")
+    for forbidden in (
+        "aiva_offline",
+        "OfflineStore",
+        "FLET_APP_STORAGE_DATA",
+        "offline_banner",
+        "outbox_state",
+        "build_outbox_payload",
+        "Нет интернета · открыта офлайн-версия",
+    ):
+        assert forbidden not in web, forbidden
+
+    for snippet in (
+        "from aiva_offline import (",
+        "def offline_enabled():",
+        'return (not is_web_app) and not bool(getattr(page, "web", False))',
+        "if not offline_enabled() or not current_uid:",
+        "Нет интернета · открыта офлайн-версия",
+        "ft.Connectivity(",
+        "async def network_watch():",
+        "async def flush_outbox():",
+        "async def enqueue_outbox_message(chat_id, data):",
+        "async def cancel_pending_message(message_id):",
+        "_pending_message_records(chat_id)",
+        "clear_all_offline_data",
+        "clear_video_playback_cache",
+        "async def _open_offline_cached_session(session):",
+        'if native_offline and not network_state["online"]:',
+        "session_check_offline = True",
+        "Нет интернета — сообщение добавлено в очередь",
+        "Нет интернета — реакции доступны после подключения сети.",
+        "Нет интернета — удаление доступно после подключения сети.",
+        "Нет интернета — очистка истории доступна после подключения сети.",
+        "async def _force_relogin(message=None):",
+        "if res.status_code == 429 or res.status_code >= 500:",
+        "need_resync = True",
+        "cached[sent_id] = dict(data)",
+    ):
+        assert snippet in native, snippet
+    assert "await _force_relogin(" in native
+
+    assert native.count("_make_offline_banner(p)") >= 5
+    main_layout = native.split("def build_main_layout():", 1)[1]
+    assert "_main_banner = _make_offline_banner(p)" in main_layout
+
+    send_body = native.split("async def do_send(e):", 1)[1].split(
+        "send_button.on_click", 1
+    )[0]
+    assert 'if not network_state["online"]:' in send_body
+    assert send_body.index('data["reply_to"] = reply_to_send') < send_body.index(
+        'if not network_state["online"]:'
+    ) < send_body.index("post_req")
+    assert "await enqueue_outbox_message(chat_id, data)" in send_body
+
+    flush_body = native.split("async def flush_outbox():", 1)[1].split(
+        "async def _revalidate_online_session", 1
+    )[0]
+    assert "build_outbox_payload(item, utc_now_ms())" in flush_body
+    assert "put_req, url, payload" in flush_body
+    assert flush_body.index("build_outbox_payload(item, utc_now_ms())") < flush_body.index(
+        "put_req, url, payload"
+    )
+    assert "if res.status_code == 200:" in flush_body
+
+    logout_body = native.split("async def logout(e, confirmed=False):", 1)[1].split(
+        "def open_search_dialog", 1
+    )[0]
+    assert "await _clear_local_offline_data()" in logout_body
+    assert "await clear_session()" in logout_body
+    assert "show_login()" in logout_body
+    assert logout_body.index("await _clear_local_offline_data()") < logout_body.index(
+        "await clear_session()"
+    ) < logout_body.index("show_login()")
+    assert "await stop_all_voice_playback()" in logout_body

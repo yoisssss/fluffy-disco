@@ -111,6 +111,14 @@ from aiva_core import (
     with_auth_param,
 )
 
+from aiva_offline import (
+    OfflineStore,
+    build_outbox_payload,
+    clear_all_offline_data,
+    merge_remote_snapshot,
+    new_message_id,
+    sanitize_outbox_payload,
+)
 from aiva_theme import (
     FONT_BODY,
     INK,
@@ -269,7 +277,7 @@ def _web_media_error_message(ex, fallback):
 API_KEY = "AIzaSyB4Ari33PZQhU0DUFU_yiqzFc5VwGnmbTI"
 DB_URL = "https://messenger-8b3b0-default-rtdb.europe-west1.firebasedatabase.app"
 CURRENT_VERSION = 1
-APP_VERSION = "beta-0.7.5"
+APP_VERSION = "beta-0.8.0"
 UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/messenger.apk"
 WINDOWS_UPDATE_URL = "https://github.com/yoisssss/fluffy-disco/releases/latest/download/aiva-windows.exe"
 IOS_UPDATE_URL = "https://clck.ru/3XmPXK"
@@ -425,6 +433,32 @@ def _video_playback_source(video_raw) -> str | None:
         return None
     _remember_video_cache(cache_name, path)
     return path
+
+
+def _network_probe_sync(timeout: float = 5.0) -> bool:
+    """Проверяет доступность Realtime Database коротким запросом."""
+    try:
+        response = requests.get(
+            f"{DB_URL}/settings/maintenance.json",
+            params={"t": int(time.time() * 1000)},
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            return False
+        response.json()
+        return True
+    except Exception:
+        return False
+
+
+def clear_video_playback_cache() -> None:
+    """Удаляет временные файлы видео, созданные из локального кэша сообщений."""
+    global _VIDEO_CACHE_DIR
+    _VIDEO_CACHE_READY.clear()
+    directory = _VIDEO_CACHE_DIR
+    _VIDEO_CACHE_DIR = ""
+    if directory and os.path.isdir(directory) and not os.path.islink(directory):
+        shutil.rmtree(directory, ignore_errors=True)
 # галочка верификации (PNG base64, прозрачный фон); настройка в БД: settings/verified = "uid1,uid2"
 VERIFIED_BADGE_B64 = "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"
 
@@ -449,6 +483,15 @@ def main(page: ft.Page):
     admin_session_uid = ""
     admin_dialog_open = False
     admin_dialog_future = None
+
+    network_state = {"online": True, "probed": False, "request_failed": False}
+    offline_banner_ref = {"control": None, "title": None, "detail": None}
+    offline_store = None
+    outbox_state = {"items": [], "revision": 0}
+    outbox_lock = asyncio.Lock()
+    outbox_wakeup = asyncio.Event()
+    network_wakeup = asyncio.Event()
+    layout_refs = {"wakeup": None}
 
     is_web_app = False
     notify_state = {
@@ -513,6 +556,17 @@ def main(page: ft.Page):
     _register_page_service(circle_picker)
     url_launcher = ft.UrlLauncher()
     _register_page_service(url_launcher)
+
+    connectivity_service = None
+    if not getattr(page, "web", False) and hasattr(ft, "Connectivity"):
+        try:
+            connectivity_service = ft.Connectivity(
+                on_change=lambda e: page.run_task(_on_connectivity_change, e)
+            )
+            _register_page_service(connectivity_service)
+        except Exception as ex:
+            log.debug("connectivity service: %s", ex)
+            connectivity_service = None
 
     audio_recorder = None
     if ftar is not None:
@@ -609,13 +663,26 @@ def main(page: ft.Page):
         # Токен добавляем только к запросам Realtime Database, не к Google Identity Toolkit.
         safe_url = strip_auth_param(url) if is_db_url(url, DB_URL) else url.split("?", 1)[0]
         log.debug("HTTP %s %s", method, safe_url)
-        if not is_db_url(url, DB_URL):
-            return _http_session().request(method, url, json=data, timeout=30)
-        res = _http_session().request(method, _db_url(url), json=data, timeout=30)
-        # 401 — истёк ID token. 403 — это уже отказ правил, токен обновлять бессмысленно.
-        if res.status_code == 401 and _refresh_tokens_sync():
+        try:
+            if not is_db_url(url, DB_URL):
+                result = _http_session().request(method, url, json=data, timeout=30)
+                network_state["request_failed"] = False
+                return result
             res = _http_session().request(method, _db_url(url), json=data, timeout=30)
-        return res
+        # 401 — истёк ID token. 403 — это уже отказ правил, токен обновлять бессмысленно.
+            if res.status_code == 401 and _refresh_tokens_sync():
+                res = _http_session().request(method, _db_url(url), json=data, timeout=30)
+            network_state["request_failed"] = False
+            return res
+        except requests.RequestException:
+            network_state["request_failed"] = True
+            try:
+                loop = _session_loop.get("loop")
+                if loop is not None and loop.is_running():
+                    loop.call_soon_threadsafe(network_wakeup.set)
+            except Exception:
+                pass
+            raise
 
     def post_req(url, data): return _request("POST", url, data)
     def get_req(url): return _request("GET", url)
@@ -780,6 +847,7 @@ def main(page: ft.Page):
             poll_generation += 1
             active_chat_id = None
             await end_admin_session()
+            await _clear_local_offline_data()
             await clear_session()
             show_login()
 
@@ -804,7 +872,17 @@ def main(page: ft.Page):
             p, width=_card_w, padding=24,
         )
         stack, _backdrop = screen_stack(dark, card)
-        page.add(ft.SafeArea(stack, expand=True))
+        banner = _make_offline_banner(p)
+        page.add(
+            ft.SafeArea(
+                ft.Column(
+                    [banner, ft.Container(content=stack, expand=True)],
+                    spacing=0,
+                    expand=True,
+                ),
+                expand=True,
+            )
+        )
         page.update()
 
     session_store = None
@@ -862,6 +940,159 @@ def main(page: ft.Page):
             await page.client_storage.remove(key)
         except Exception:
             pass
+
+    def offline_enabled():
+        return (not is_web_app) and not bool(getattr(page, "web", False))
+
+    def _ensure_offline_store():
+        nonlocal offline_store
+        if not offline_enabled() or not current_uid:
+            return None
+        if offline_store is None or offline_store.uid != current_uid:
+            offline_store = OfflineStore(current_uid)
+        return offline_store
+
+    def _plural_messages(count):
+        count = int(count or 0)
+        mod10 = count % 10
+        mod100 = count % 100
+        if mod10 == 1 and mod100 != 11:
+            return f"{count} сообщение"
+        if mod10 in (2, 3, 4) and mod100 not in (12, 13, 14):
+            return f"{count} сообщения"
+        return f"{count} сообщений"
+
+    def _update_offline_banner():
+        banner = offline_banner_ref.get("control")
+        title = offline_banner_ref.get("title")
+        detail = offline_banner_ref.get("detail")
+        if banner is None:
+            return
+        try:
+            banner.visible = not bool(network_state.get("online"))
+            if title is not None:
+                title.value = "Нет интернета · открыта офлайн-версия"
+            if detail is not None:
+                count = len(outbox_state.get("items") or [])
+                detail.value = (
+                    f"{_plural_messages(count)} ожидают отправки"
+                    if count
+                    else "Доступны сохранённые чаты, сообщения и медиа"
+                )
+            if getattr(banner, "page", None) is not None:
+                banner.update()
+        except Exception as ex:
+            log.debug("offline banner update: %s", ex)
+
+    def _make_offline_banner(pal):
+        title = ft.Text(
+            "Нет интернета · открыта офлайн-версия",
+            size=13,
+            weight=ft.FontWeight.W_700,
+            color="#ffffff",
+            font_family=FONT_BODY,
+        )
+        detail = ft.Text(
+            "Доступны сохранённые чаты, сообщения и медиа",
+            size=11,
+            color="#fff7ed",
+            font_family=FONT_BODY,
+            no_wrap=False,
+        )
+        banner = ft.Container(
+            visible=not bool(network_state.get("online")),
+            bgcolor="#b45309",
+            padding=ft.Padding.symmetric(horizontal=14, vertical=8),
+            content=ft.Row(
+                [
+                    ft.Icon(ft.Icons.WIFI_OFF, size=20, color="#ffffff"),
+                    ft.Column([title, detail], spacing=1, tight=True, expand=True),
+                ],
+                spacing=10,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+        )
+        offline_banner_ref["control"] = banner
+        offline_banner_ref["title"] = title
+        offline_banner_ref["detail"] = detail
+        _update_offline_banner()
+        return banner
+
+    def _set_network_online(online):
+        online = bool(online)
+        previous = bool(network_state.get("online"))
+        network_state["online"] = online
+        network_state["probed"] = True
+        if online:
+            network_state["request_failed"] = False
+        _update_offline_banner()
+        if previous != online:
+            log.info("network state: %s", "online" if online else "offline")
+            network_wakeup.set()
+            outbox_wakeup.set()
+            wakeup = layout_refs.get("wakeup")
+            if wakeup is not None:
+                try:
+                    wakeup.set()
+                except Exception:
+                    pass
+
+    async def _load_outbox_state():
+        store = _ensure_offline_store()
+        items = await asyncio.to_thread(store.load_outbox) if store is not None else []
+        async with outbox_lock:
+            outbox_state["items"] = items
+            outbox_state["revision"] += 1
+        _update_offline_banner()
+
+    async def _persist_outbox_locked():
+        store = _ensure_offline_store()
+        items = list(outbox_state.get("items") or [])
+        if store is not None:
+            await asyncio.to_thread(store.save_outbox, items)
+        outbox_state["revision"] += 1
+        _update_offline_banner()
+        outbox_wakeup.set()
+        wakeup = layout_refs.get("wakeup")
+        if wakeup is not None:
+            try:
+                wakeup.set()
+            except Exception:
+                pass
+
+    async def _clear_local_offline_data():
+        nonlocal offline_store
+        offline_store = None
+        async with outbox_lock:
+            outbox_state["items"] = []
+            outbox_state["revision"] += 1
+        try:
+            await asyncio.to_thread(clear_all_offline_data)
+        except Exception as ex:
+            log.warning("clear offline store: %s", ex)
+        try:
+            await asyncio.to_thread(clear_video_playback_cache)
+        except Exception as ex:
+            log.debug("clear video playback cache: %s", ex)
+        _update_offline_banner()
+
+    async def _force_relogin(message=None):
+        try:
+            cleanup = notify_state.get("layout_cleanup")
+            if callable(cleanup):
+                cleanup()
+        except Exception as ex:
+            log.debug("force_relogin cleanup: %s", ex)
+        try:
+            await clear_session()
+        except Exception as ex:
+            log.debug("force_relogin clear_session: %s", ex)
+        try:
+            await _clear_local_offline_data()
+        except Exception as ex:
+            log.debug("force_relogin clear local data: %s", ex)
+        reset_auth_state()
+        show_login(message)
 
     def is_ios():
         platform = page.platform
@@ -953,7 +1184,17 @@ def main(page: ft.Page):
             p, width=_w, padding=26,
         )
         stack, _backdrop = screen_stack(dark, card)
-        page.add(ft.SafeArea(stack, expand=True))
+        banner = _make_offline_banner(p)
+        page.add(
+            ft.SafeArea(
+                ft.Column(
+                    [banner, ft.Container(content=stack, expand=True)],
+                    spacing=0,
+                    expand=True,
+                ),
+                expand=True,
+            )
+        )
         page.update()
         if not maintenance_watch_running:
             maintenance_watch_running = True
@@ -1060,7 +1301,17 @@ def main(page: ft.Page):
             p, width=_w, padding=26,
         )
         stack, _backdrop = screen_stack(dark, card)
-        page.add(ft.SafeArea(stack, expand=True))
+        banner = _make_offline_banner(p)
+        page.add(
+            ft.SafeArea(
+                ft.Column(
+                    [banner, ft.Container(content=stack, expand=True)],
+                    spacing=0,
+                    expand=True,
+                ),
+                expand=True,
+            )
+        )
         page.update()
 
     update_prompted = False
@@ -1629,6 +1880,8 @@ def main(page: ft.Page):
 
     async def check_update():
         nonlocal update_prompted
+        if not network_state["online"]:
+            return False
         try:
             db_ver = (await asyncio.to_thread(get_req, f"{DB_URL}/settings/version.json")).json()
         except Exception:
@@ -1652,6 +1905,8 @@ def main(page: ft.Page):
         return False
 
     async def load_verified():
+        if not network_state["online"]:
+            return
         try:
             _res = await asyncio.to_thread(get_req, f"{DB_URL}/settings/verified.json")
             if _res.status_code != 200:
@@ -1659,8 +1914,15 @@ def main(page: ft.Page):
             raw = _res.json()
         except Exception:
             return
+        parsed = parse_verified_uids(raw)
         verified_uids.clear()
-        verified_uids.update(parse_verified_uids(raw))
+        verified_uids.update(parsed)
+        store = _ensure_offline_store()
+        if store is not None:
+            try:
+                await asyncio.to_thread(store.save_verified, parsed)
+            except Exception as ex:
+                log.debug("load_verified cache: %s", ex)
 
     NOTIFY_POLL_INTERVAL = 6.0
     NOTIFY_PEERS_REFRESH = 20.0
@@ -1829,6 +2091,9 @@ def main(page: ft.Page):
             and current_uid
             and not is_maintenance
         ):
+            if not network_state["online"]:
+                await asyncio.sleep(NOTIFY_POLL_INTERVAL)
+                continue
             now = time.monotonic()
             try:
                 if not peers or now - last_peers_refresh >= NOTIFY_PEERS_REFRESH:
@@ -1951,6 +2216,9 @@ def main(page: ft.Page):
             nonlocal user_info, current_email, current_uid, current_name
             if version_expired:
                 return
+            if not network_state["online"]:
+                show_error("Нет интернета. Вход в аккаунт доступен после подключения сети.")
+                return
             email = normalize_email(email_input.value)
             password = pass_input.value or ""
             if not is_valid_email(email):
@@ -1990,6 +2258,7 @@ def main(page: ft.Page):
                 if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
                     show_verify_screen()
                     return
+                await _load_outbox_state()
                 build_main_layout()
             except Exception as ex:
                 show_error(str(ex) if str(ex) else "Не удалось выполнить вход. Попробуйте ещё раз.")
@@ -2003,6 +2272,9 @@ def main(page: ft.Page):
         async def do_register(e):
             nonlocal user_info, current_email, current_uid, current_name
             if version_expired:
+                return
+            if not network_state["online"]:
+                show_error("Нет интернета. Регистрация доступна после подключения сети.")
                 return
             if await maintenance_enabled():
                 show_maintenance()
@@ -2086,23 +2358,81 @@ def main(page: ft.Page):
             p, width=_card_w, padding=26,
         )
         stack, _backdrop = screen_stack(dark, card)
-        page.add(ft.SafeArea(stack, expand=True))
+        banner = _make_offline_banner(p)
+        page.add(
+            ft.SafeArea(
+                ft.Column(
+                    [banner, ft.Container(content=stack, expand=True)],
+                    spacing=0,
+                    expand=True,
+                ),
+                expand=True,
+            )
+        )
         page.update()
 
     async def check_session():
         nonlocal session_check_offline
         session_check_offline = False
         if is_maintenance: return False
-        if not user_info or "idToken" not in user_info: return False
+        if not user_info or not user_info.get("refreshToken"): return False
+
+        def _transient_status(status):
+            try:
+                code = int(status)
+            except (TypeError, ValueError):
+                return False
+            return code == 429 or code >= 500
+
+        def _mark_offline_session_check():
+            nonlocal session_check_offline
+            session_check_offline = True
+            try:
+                _notify_snack("нет соединения, попробуйте позже")
+            except Exception:
+                pass
+
         try:
+            if not user_info.get("idToken"):
+                r = await asyncio.to_thread(
+                    post_req,
+                    f"https://securetoken.googleapis.com/v1/token?key={API_KEY}",
+                    {"grant_type": "refresh_token", "refresh_token": user_info["refreshToken"]},
+                )
+                if _transient_status(r.status_code):
+                    _mark_offline_session_check()
+                    return False
+                if r.status_code != 200:
+                    return False
+                _nd = r.json()
+                _id = _nd.get("id_token")
+                if not isinstance(_id, str) or not _id:
+                    return False
+                user_info["idToken"] = _id
+                if _nd.get("refresh_token"):
+                    user_info["refreshToken"] = _nd["refresh_token"]
+                _s = await load_session()
+                if _s:
+                    await save_session(
+                        user_info.get("refreshToken") or _s["token"],
+                        current_email or _s["email"],
+                        current_uid or _s["uid"],
+                        current_name or _s["name"],
+                    )
             res = await asyncio.to_thread(post_req, f"https://identitytoolkit.googleapis.com/v1/accounts:lookup?key={API_KEY}", {"idToken": user_info["idToken"]})
             if res.status_code == 200:
                 data = res.json()
                 users = data.get("users") or []
                 if not users: return False
                 return not users[0].get("disabled", False)
+            if _transient_status(res.status_code):
+                _mark_offline_session_check()
+                return False
             if res.status_code == 400 and user_info.get("refreshToken"):
                 r = await asyncio.to_thread(post_req, f"https://securetoken.googleapis.com/v1/token?key={API_KEY}", {"grant_type": "refresh_token", "refresh_token": user_info["refreshToken"]})
+                if _transient_status(r.status_code):
+                    _mark_offline_session_check()
+                    return False
                 if r.status_code == 200:
                     _nd = r.json()
                     user_info["idToken"] = _nd["id_token"]
@@ -2113,13 +2443,231 @@ def main(page: ft.Page):
                             await save_session(_nd["refresh_token"], current_email or _s["email"], current_uid or _s["uid"], current_name or _s["name"])
                     return True
             return False
-        except Exception:
+        except requests.RequestException:
             session_check_offline = True
+            _set_network_online(False)
             try:
                 _notify_snack("нет соединения, попробуйте позже")
             except Exception:
                 pass
             return False
+        except Exception:
+            _mark_offline_session_check()
+            return False
+
+    def _pending_message_records(chat_id):
+        result = {}
+        for item in list(outbox_state.get("items") or []):
+            if str(item.get("chat_id") or "") != str(chat_id or ""):
+                continue
+            message_id = str(item.get("message_id") or "")
+            if not message_id:
+                continue
+            data = sanitize_outbox_payload(item.get("data"))
+            data["_pending"] = True
+            data["_id"] = message_id
+            data["timestamp"] = int(item.get("created_at") or 0)
+            data["_outbox_status"] = str(item.get("status") or "pending")
+            data["_outbox_error"] = str(item.get("error") or "")
+            result[message_id] = data
+        return result
+
+    async def enqueue_outbox_message(chat_id, data):
+        if not offline_enabled():
+            return None
+        item = {
+            "chat_id": str(chat_id),
+            "message_id": new_message_id(),
+            "created_at": utc_now_ms(),
+            "data": sanitize_outbox_payload(data),
+            "status": "pending",
+            "error": "",
+        }
+        if not item["data"].get("text"):
+            return None
+        async with outbox_lock:
+            previous = list(outbox_state.get("items") or [])
+            outbox_state["items"] = previous + [item]
+            try:
+                await _persist_outbox_locked()
+            except Exception as ex:
+                log.warning("enqueue_outbox_message: %s", ex)
+                outbox_state["items"] = previous
+                outbox_state["revision"] += 1
+                return None
+        return item
+
+    async def cancel_pending_message(message_id):
+        message_id = str(message_id or "")
+        if not message_id:
+            return
+        async with outbox_lock:
+            items = list(outbox_state.get("items") or [])
+            remaining = [item for item in items if str(item.get("message_id") or "") != message_id]
+            if len(remaining) == len(items):
+                return
+            outbox_state["items"] = remaining
+            await _persist_outbox_locked()
+        _notify_snack("Сообщение убрано из очереди")
+
+    async def flush_outbox():
+        if not offline_enabled() or not network_state["online"]:
+            return
+        if not current_uid or not user_info:
+            return
+        async with outbox_lock:
+            if not network_state["online"] or not current_uid:
+                return
+            items = list(outbox_state.get("items") or [])
+            if not items:
+                return
+            remaining = []
+            changed = False
+            index = 0
+            while index < len(items):
+                item = dict(items[index])
+                if item.get("status") == "failed":
+                    remaining.append(item)
+                    index += 1
+                    continue
+                chat_id = str(item.get("chat_id") or "")
+                message_id = str(item.get("message_id") or "")
+                if not chat_id or not message_id:
+                    changed = True
+                    index += 1
+                    continue
+                url = f"{messages_path(DB_URL, chat_id, current_uid)}/{message_id}.json"
+                try:
+                    payload = build_outbox_payload(item, utc_now_ms())
+                    res = await asyncio.to_thread(put_req, url, payload)
+                except requests.RequestException:
+                    _set_network_online(False)
+                    remaining.extend(items[index:])
+                    outbox_state["items"] = remaining
+                    if changed:
+                        await _persist_outbox_locked()
+                    return
+                except Exception as ex:
+                    log.warning("flush_outbox (%s): %s", message_id, ex)
+                    item["status"] = "failed"
+                    item["error"] = "Не удалось отправить сообщение"
+                    remaining.append(item)
+                    changed = True
+                    index += 1
+                    continue
+                if res.status_code == 200:
+                    changed = True
+                    index += 1
+                    store = _ensure_offline_store()
+                    if store is not None:
+                        try:
+                            cached = await asyncio.to_thread(store.load_chat, chat_id)
+                            cached[message_id] = payload
+                            await asyncio.to_thread(store.save_chat, chat_id, cached)
+                        except Exception as ex:
+                            log.debug("flush_outbox cache: %s", ex)
+                    continue
+                if res.status_code in (401, 403):
+                    remaining.extend(items[index:])
+                    outbox_state["items"] = remaining
+                    if changed:
+                        await _persist_outbox_locked()
+                    log.warning("flush_outbox: HTTP %s", res.status_code)
+                    _notify_snack(send_error_message(res.status_code))
+                    return
+                if res.status_code == 429 or res.status_code >= 500:
+                    remaining.extend(items[index:])
+                    outbox_state["items"] = remaining
+                    if changed:
+                        await _persist_outbox_locked()
+                    return
+                item["status"] = "failed"
+                item["error"] = send_error_message(res.status_code)
+                remaining.append(item)
+                changed = True
+                log.warning("flush_outbox: HTTP %s", res.status_code)
+                index += 1
+            outbox_state["items"] = remaining
+            if changed:
+                await _persist_outbox_locked()
+
+    async def _revalidate_online_session():
+        if not current_uid or not user_info:
+            return
+        if not await check_session():
+            if session_check_offline:
+                return
+            await _force_relogin("Сессия устарела! Войдите заново — срок действия токена истёк или аккаунт заблокирован.")
+            return
+        try:
+            await load_admin_uid()
+        except Exception as ex:
+            log.debug("reconnect admin uid: %s", ex)
+        try:
+            if await maintenance_enabled() and not is_admin_account():
+                reset_auth_state()
+                show_maintenance()
+                return
+        except Exception as ex:
+            log.debug("reconnect maintenance: %s", ex)
+        try:
+            await load_verified()
+        except Exception as ex:
+            log.debug("reconnect verified: %s", ex)
+        wakeup = layout_refs.get("wakeup")
+        if wakeup is not None:
+            try:
+                wakeup.set()
+            except Exception:
+                pass
+
+    async def _on_connectivity_change(e):
+        if not offline_enabled():
+            return
+        try:
+            raw_types = getattr(e, "connectivity", None) or []
+            has_network = any(
+                "NONE" not in str(item).upper() and str(item).strip()
+                for item in raw_types
+            )
+        except Exception:
+            has_network = True
+        if not has_network:
+            _set_network_online(False)
+            return
+        online = await asyncio.to_thread(_network_probe_sync, 3.0)
+        _set_network_online(online)
+
+    async def network_watch():
+        if not offline_enabled():
+            return
+        while True:
+            try:
+                timeout = 3.0 if not network_state["online"] else 8.0
+                try:
+                    await asyncio.wait_for(network_wakeup.wait(), timeout=timeout)
+                except asyncio.TimeoutError:
+                    pass
+                network_wakeup.clear()
+                if network_state["online"] and network_state.get("request_failed"):
+                    _set_network_online(False)
+                was_online = bool(network_state["online"])
+                online = await asyncio.to_thread(_network_probe_sync, 3.0)
+                if online != was_online:
+                    _set_network_online(online)
+                if network_state["online"]:
+                    if not was_online or (
+                        current_uid and user_info and not user_info.get("idToken")
+                    ):
+                        await _revalidate_online_session()
+                    if current_uid and user_info and user_info.get("idToken"):
+                        await flush_outbox()
+                await asyncio.sleep(0.2)
+            except asyncio.CancelledError:
+                return
+            except Exception as ex:
+                log.debug("network_watch: %s", ex)
+                await asyncio.sleep(2.0)
 
     async def is_admin_approved():
         # ручное подтверждение входа: uid в settings/verified (галочка) или
@@ -2198,7 +2746,7 @@ def main(page: ft.Page):
         uid = current_uid
         admin_session_until = 0.0
         admin_session_uid = ""
-        if uid:
+        if uid and network_state["online"]:
             try:
                 await asyncio.to_thread(delete_req, f"{DB_URL}/admin_sessions/{uid}.json")
             except Exception as ex:
@@ -2551,7 +3099,8 @@ def main(page: ft.Page):
 
             async def presence_heartbeat():
                 while not presence_stopped and user_info and current_uid:
-                    await set_presence(current_uid, True)
+                    if network_state["online"]:
+                        await set_presence(current_uid, True)
                     await asyncio.sleep(PRESENCE_HEARTBEAT_SECONDS)
 
             def start_presence():
@@ -2569,7 +3118,7 @@ def main(page: ft.Page):
                     except Exception as ex:
                         log.debug("stop_presence: %s", ex)
                     presence_task = None
-                if mark_offline:
+                if mark_offline and network_state["online"]:
                     await set_presence(current_uid, False)
 
             async def presence_connect():
@@ -2584,6 +3133,7 @@ def main(page: ft.Page):
                 notify_state["watch_token"] += 1
                 poll_generation += 1
                 active_chat_id = None
+                layout_refs["wakeup"] = None
                 if presence_task is not None:
                     try:
                         presence_task.cancel()
@@ -3022,6 +3572,9 @@ def main(page: ft.Page):
             async def toggle_reaction(message_id, reaction, data):
                 if not message_id or reaction not in REACTION_EMOJIS:
                     return
+                if not network_state["online"]:
+                    _notify_snack("Нет интернета — реакции доступны после подключения сети.")
+                    return
                 if await maintenance_kick():
                     return
                 current = normalize_reactions((data or {}).get("reactions"))
@@ -3063,6 +3616,12 @@ def main(page: ft.Page):
                             _sync_msg["reactions"] = json.loads(
                                 json.dumps(data.get("reactions") or {})
                             )
+                            store = _ensure_offline_store()
+                            if store is not None:
+                                try:
+                                    await asyncio.to_thread(store.save_chat, active_chat_id, _sync_raw)
+                                except Exception as ex:
+                                    log.debug("reaction cache: %s", ex)
                     poll_wakeup.set()
                 except Exception:
                     log.exception("Не удалось изменить реакцию")
@@ -3073,6 +3632,9 @@ def main(page: ft.Page):
             async def delete_message_for_everyone(message_id):
                 chat_id = active_chat_id
                 if not message_id or not chat_id:
+                    return
+                if not network_state["online"]:
+                    _notify_snack("Нет интернета — удаление доступно после подключения сети.")
                     return
                 try:
                     url = f"{messages_path(DB_URL, chat_id, current_uid)}/{message_id}.json"
@@ -3088,11 +3650,20 @@ def main(page: ft.Page):
                 _sync_raw = chat_sync.get("raw")
                 if chat_sync.get("chat_id") == chat_id and isinstance(_sync_raw, dict):
                     _sync_raw.pop(message_id, None)
+                    store = _ensure_offline_store()
+                    if store is not None:
+                        try:
+                            await asyncio.to_thread(store.save_chat, chat_id, _sync_raw)
+                        except Exception as ex:
+                            log.debug("delete cache: %s", ex)
                 poll_wakeup.set()
 
             async def delete_message_for_self(message_id):
                 chat_id = active_chat_id
                 if not message_id or not chat_id or not current_uid:
+                    return
+                if not network_state["online"]:
+                    _notify_snack("Нет интернета — удаление доступно после подключения сети.")
                     return
                 try:
                     db_path = messages_path(DB_URL, chat_id, current_uid)
@@ -3115,6 +3686,12 @@ def main(page: ft.Page):
                             _deleted = {}
                         _deleted[current_uid] = True
                         _sync_msg["deleted_for"] = _deleted
+                    store = _ensure_offline_store()
+                    if store is not None:
+                        try:
+                            await asyncio.to_thread(store.save_chat, chat_id, _sync_raw)
+                        except Exception as ex:
+                            log.debug("delete self cache: %s", ex)
                 poll_wakeup.set()
 
             def _show_media_snack(text):
@@ -4057,7 +4634,13 @@ def main(page: ft.Page):
                 _u = (users_map or {}).get(data.get('uid'), {}) if data.get('uid') else {}
                 nick = (_u or {}).get('display_name') or data.get('user', 'Гость')
                 is_own = (data.get('uid') == current_uid)
-                time_str = format_message_time(data.get('timestamp'))
+                is_pending = bool(data.get('_pending'))
+                outbox_status = str(data.get('_outbox_status') or 'pending')
+                outbox_error = str(data.get('_outbox_error') or '')
+                time_str = (
+                    ("Не отправлено" if outbox_status == "failed" else "Ожидает отправки")
+                    if is_pending else format_message_time(data.get('timestamp'))
+                )
                 if is_own:
                     bg, txt_color = p["own_bg"], p["own_fg"]
                     sub_color, subtle_bg, line_color = p["own_muted"], p["own_subtle"], p["own_line"]
@@ -4072,11 +4655,15 @@ def main(page: ft.Page):
                 msg_id = data.get('_id', '')
                 reactions = normalize_reactions(data.get('reactions'))
                 reply = normalize_reply(data.get('reply_to'))
+                status_label = (
+                    ("ошибка отправки" if outbox_status == "failed" else "ждёт отправки")
+                    if is_pending else ("в сети" if is_online else "оффлайн")
+                )
                 content_controls = [
                     ft.Row([
                         nick_wrap,
                         ft.Container(width=5),
-                        ft.Text("в сети" if is_online else "оффлайн", size=10, color=status_color, font_family=FONT_BODY),
+                        ft.Text(status_label, size=10, color=status_color, font_family=FONT_BODY),
                     ], spacing=2, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 ]
                 if reply:
@@ -4334,50 +4921,62 @@ def main(page: ft.Page):
                     content_controls.append(ft.Text(text_value, size=15, color=txt_color, no_wrap=False, font_family=FONT_BODY))
                 _foot_style = ft.ButtonStyle(shape=ft.CircleBorder(), padding=ft.Padding.all(0), overlay_color=rgba(txt_color, 0.10))
                 footer_controls = [ft.Text(time_str, size=10, color=sub_color, font_family=FONT_BODY)]
-                if img_src:
+                if img_src and not is_pending:
                     footer_controls.append(ft.IconButton(
                         icon=ft.Icons.DOWNLOAD, icon_size=15, width=30, height=30,
                         tooltip="Скачать изображение", icon_color=txt_color,
                         style=_foot_style,
                         on_click=lambda e, mid=msg_id, raw=img_src: page.run_task(save_image, mid, raw),
                     ))
-                delete_items = []
-                if is_own:
-                    delete_items.append(ft.PopupMenuItem(
-                        content=ft.Text("Удалить у всех"),
-                        on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_everyone, mid),
+                if is_pending:
+                    if outbox_status == "failed" and outbox_error:
+                        content_controls.append(ft.Text(
+                            outbox_error, size=11, color=sub_color, no_wrap=False, font_family=FONT_BODY,
+                        ))
+                    footer_controls.append(ft.IconButton(
+                        icon=ft.Icons.DELETE_OUTLINE, icon_size=15, width=30, height=30,
+                        tooltip="Убрать из очереди", icon_color=txt_color,
+                        style=_foot_style,
+                        on_click=lambda e, mid=msg_id: page.run_task(cancel_pending_message, mid),
                     ))
-                delete_items.append(ft.PopupMenuItem(
-                    content=ft.Text("Удалить у себя"),
-                    on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_self, mid),
-                ))
-                footer_controls.extend([
-                    ft.IconButton(
-                        icon=ft.Icons.REPLY, icon_size=15, width=30, height=30, tooltip="Ответить",
-                        icon_color=txt_color, style=_foot_style,
-                        on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
-                    ),
-                    ft.PopupMenuButton(
-                        icon=ft.Icons.ADD_REACTION, icon_size=15, width=30, height=30, tooltip="Реакция",
-                        icon_color=txt_color,
-                        style=_foot_style,
-                        items=[
-                            ft.PopupMenuItem(
-                                content=ft.Text(f"{emoji} {name}"),
-                                on_click=lambda e, mid=msg_id, r=name, m=data: page.run_task(toggle_reaction, mid, r, m),
-                            )
-                            for name, emoji in REACTION_EMOJIS.items()
-                        ],
-                    ),
-                    ft.PopupMenuButton(
-                        icon=ft.Icons.DELETE_OUTLINE, icon_size=15, width=30, height=30, tooltip="Удалить",
-                        icon_color=txt_color,
-                        style=_foot_style,
-                        items=delete_items,
-                    ),
-                ])
+                else:
+                    delete_items = []
+                    if is_own:
+                        delete_items.append(ft.PopupMenuItem(
+                            content=ft.Text("Удалить у всех"),
+                            on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_everyone, mid),
+                        ))
+                    delete_items.append(ft.PopupMenuItem(
+                        content=ft.Text("Удалить у себя"),
+                        on_click=lambda e, mid=msg_id: page.run_task(delete_message_for_self, mid),
+                    ))
+                    footer_controls.extend([
+                        ft.IconButton(
+                            icon=ft.Icons.REPLY, icon_size=15, width=30, height=30, tooltip="Ответить",
+                            icon_color=txt_color, style=_foot_style,
+                            on_click=lambda e, mid=msg_id, u=nick, t=text_value: start_reply(mid, u, t),
+                        ),
+                        ft.PopupMenuButton(
+                            icon=ft.Icons.ADD_REACTION, icon_size=15, width=30, height=30, tooltip="Реакция",
+                            icon_color=txt_color,
+                            style=_foot_style,
+                            items=[
+                                ft.PopupMenuItem(
+                                    content=ft.Text(f"{emoji} {name}"),
+                                    on_click=lambda e, mid=msg_id, r=name, m=data: page.run_task(toggle_reaction, mid, r, m),
+                                )
+                                for name, emoji in REACTION_EMOJIS.items()
+                            ],
+                        ),
+                        ft.PopupMenuButton(
+                            icon=ft.Icons.DELETE_OUTLINE, icon_size=15, width=30, height=30, tooltip="Удалить",
+                            icon_color=txt_color,
+                            style=_foot_style,
+                            items=delete_items,
+                        ),
+                    ])
                 content_controls.append(ft.Row(footer_controls, spacing=0, tight=True, alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER))
-                if reactions:
+                if reactions and not is_pending:
                     chips = []
                     for name, uids in reactions.items():
                         emoji = REACTION_EMOJIS.get(name)
@@ -4485,44 +5084,74 @@ def main(page: ft.Page):
                     ))
 
                     peer_entries = []
-                    try:
-                        # /dms целиком читать нельзя: правила отдают только диалоги, где есть текущий uid.
-                        # Поэтому проверяем личные диалоги по списку пользователей (shallow — только наличие).
-                        all_users = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
-                        found_peers = set()
-                        for peer_uid, peer in all_users.items():
-                            if not peer_uid or peer_uid == current_uid:
-                                continue
-                            try:
-                                _key = dm_chat_key(current_uid, peer_uid)
-                                _res = await asyncio.to_thread(get_req, f"{DB_URL}/dms/{_key}/messages.json?shallow=true")
-                                if _res.status_code != 200:
+                    peer_map = {}
+                    loaded_from_network = False
+                    if network_state["online"]:
+                        try:
+                            # /dms целиком читать нельзя: правила отдают только диалоги, где есть текущий uid.
+                            # Поэтому проверяем личные диалоги по списку пользователей (shallow — только наличие).
+                            all_users = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
+                            if not isinstance(all_users, dict):
+                                all_users = {}
+                            for peer_uid, peer in all_users.items():
+                                if not peer_uid or peer_uid == current_uid:
                                     continue
-                                _msgs = _res.json()
-                            except Exception:
-                                continue
-                            if not _msgs:
-                                continue
-                            found_peers.add(peer_uid)
-                            peer_name = (peer or {}).get("display_name", "Неизвестный")
-                            peer_entries.append((peer_uid, peer_name))
-                            def go_dm(e, u=peer_uid, n=peer_name):
-                                sidebar_container.width = 0
-                                page.update()
-                                page.run_task(switch_chat, u, n)
-                            _sel = (active_chat_id == peer_uid)
-                            controls.append(_nav_item(_avatar_leading(peer_name, _sel), peer_name, _sel, go_dm))
-                        if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
-                            _fallback_name = active_chat_title.value or "Диалог"
-                            controls.append(_nav_item(_avatar_leading(_fallback_name, True), _fallback_name, True, None))
-                        if not found_peers and not (active_chat_id and active_chat_id != "global"):
-                            controls.append(ft.Container(
-                                content=ft.Text("Диалогов пока нет — найдите собеседника через поиск.", size=12, color=p["soft"], font_family=FONT_BODY),
-                                padding=ft.Padding.only(left=20, right=20, top=6, bottom=6),
-                            ))
-                    except Exception as ex:
-                        log.warning("load_chats_sidebar: %s", ex)
-                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)), bool(notify_state.get("granted")))
+                                try:
+                                    _key = dm_chat_key(current_uid, peer_uid)
+                                    _res = await asyncio.to_thread(get_req, f"{DB_URL}/dms/{_key}/messages.json?shallow=true")
+                                    if _res.status_code != 200:
+                                        continue
+                                    _msgs = _res.json()
+                                except Exception:
+                                    continue
+                                if not _msgs:
+                                    continue
+                                peer_name = (peer or {}).get("display_name", "Неизвестный")
+                                peer_map[str(peer_uid)] = str(peer_name)
+                            loaded_from_network = True
+                            store = _ensure_offline_store()
+                            if store is not None:
+                                await asyncio.to_thread(store.save_users, all_users)
+                                await asyncio.to_thread(store.save_peers, peer_map)
+                        except Exception as ex:
+                            log.warning("load_chats_sidebar: %s", ex)
+                    if not loaded_from_network:
+                        store = _ensure_offline_store()
+                        if store is not None:
+                            try:
+                                meta = await asyncio.to_thread(store.load_meta)
+                                cached_peers = meta.get("peers") if isinstance(meta, dict) else {}
+                                if isinstance(cached_peers, dict):
+                                    peer_map = {
+                                        str(peer_uid): str(peer_name)
+                                        for peer_uid, peer_name in cached_peers.items()
+                                        if str(peer_uid)
+                                    }
+                            except Exception as ex:
+                                log.debug("load_chats_sidebar cache: %s", ex)
+                    found_peers = set(peer_map)
+                    for peer_uid, peer_name in peer_map.items():
+                        peer_entries.append((peer_uid, peer_name))
+                        def go_dm(e, u=peer_uid, n=peer_name):
+                            sidebar_container.width = 0
+                            page.update()
+                            page.run_task(switch_chat, u, n)
+                        _sel = (active_chat_id == peer_uid)
+                        controls.append(_nav_item(_avatar_leading(peer_name, _sel), peer_name, _sel, go_dm))
+                    if active_chat_id and active_chat_id != "global" and active_chat_id not in found_peers:
+                        _fallback_name = active_chat_title.value or "Диалог"
+                        controls.append(_nav_item(_avatar_leading(_fallback_name, True), _fallback_name, True, None))
+                    if not found_peers and not (active_chat_id and active_chat_id != "global"):
+                        _empty_text = (
+                            "Сохранённых диалогов нет."
+                            if not network_state["online"]
+                            else "Диалогов пока нет — найдите собеседника через поиск."
+                        )
+                        controls.append(ft.Container(
+                            content=ft.Text(_empty_text, size=12, color=p["soft"], font_family=FONT_BODY),
+                            padding=ft.Padding.only(left=20, right=20, top=6, bottom=6),
+                        ))
+                    signature = (current_name, page.theme_mode, active_chat_id, active_chat_title.value, is_admin_account(), tuple(sorted(peer_entries)), bool(notify_state.get("granted")), bool(network_state["online"]))
                     if signature != sidebar_signature or not sidebar.controls:
                         sidebar.controls.clear()
                         sidebar.controls.extend(controls)
@@ -4531,6 +5160,7 @@ def main(page: ft.Page):
 
             notify_state["refresh_sidebar"] = load_chats_sidebar
             poll_wakeup = asyncio.Event()
+            layout_refs["wakeup"] = poll_wakeup
             chat_sync = {"chat_id": None, "raw": None}
             POLL_INTERVAL = 0.5  # быстрый опрос активного чата, секунд
 
@@ -4576,6 +5206,8 @@ def main(page: ft.Page):
                 rendered_ids: list[str] = []
                 rendered_sigs: list[tuple] = []
                 messages_initialized = False
+                cache_loaded = False
+                need_resync = False
                 loaded_raw: dict[str, dict] = {}
                 last_message_key = ""
 
@@ -4588,112 +5220,209 @@ def main(page: ft.Page):
                         log.debug("poll_messages: %s", ex)
                     return None
 
+                async def _ensure_cache_loaded():
+                    nonlocal cache_loaded
+                    if cache_loaded:
+                        return
+                    cache_loaded = True
+                    store = _ensure_offline_store()
+                    if store is None:
+                        return
+                    try:
+                        cached = await asyncio.to_thread(store.load_chat, chat_id)
+                    except Exception as ex:
+                        log.debug("poll_messages cache load: %s", ex)
+                        return
+                    for message_id, record in cached.items():
+                        if message_id not in loaded_raw:
+                            loaded_raw[message_id] = record
+
+                async def _save_chat_cache():
+                    store = _ensure_offline_store()
+                    if store is None:
+                        return
+                    try:
+                        await asyncio.to_thread(store.save_chat, chat_id, dict(loaded_raw))
+                    except Exception as ex:
+                        log.debug("poll_messages cache save: %s", ex)
+
+                async def _load_cached_users():
+                    nonlocal users_map
+                    if users_map:
+                        return
+                    store = _ensure_offline_store()
+                    if store is None:
+                        return
+                    try:
+                        meta = await asyncio.to_thread(store.load_meta)
+                        cached_users = meta.get("users") if isinstance(meta, dict) else {}
+                        if isinstance(cached_users, dict):
+                            users_map = {
+                                str(uid): dict(data)
+                                for uid, data in cached_users.items()
+                                if str(uid) and isinstance(data, dict)
+                            }
+                    except Exception as ex:
+                        log.debug("poll_messages cache users: %s", ex)
+
                 while active_chat_id == chat_id and not is_maintenance:
                     # новый чат/выход увеличили poll_generation — старый цикл выходит
                     if generation is not None and generation != poll_generation:
                         return
                     try:
-                        if await maintenance_kick(): return
                         now = time.monotonic()
-                        if now - last_session_check >= 30:
-                            last_session_check = now
-                            if not await check_session():
-                                if session_check_offline:
-                                    last_session_check = now - 25
-                                else:
-                                    active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
-                        if now - last_verified_refresh >= 30:
-                            last_verified_refresh = now
-                            try:
-                                if await check_update():
-                                    return
-                            except Exception as ex:
-                                log.debug("poll_messages: check_update: %s", ex)
-                            await load_verified()
-                        need_users = (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30)
-                        need_presence = (not presence_map and now - last_presence_refresh >= 5) or (now - last_presence_refresh >= 10)
-                        if need_users:
-                            last_users_refresh = now
-                        if need_presence:
-                            last_presence_refresh = now
-                        if not messages_initialized:
-                            _msg_url = messages_tail_url(db_path, CHAT_INITIAL_MESSAGES_LIMIT)
-                        else:
-                            _msg_url = messages_after_url(
-                                db_path, last_message_key, CHAT_INCREMENTAL_MESSAGES_LIMIT,
-                            )
-                        requests = [asyncio.to_thread(get_req, _msg_url)]
-                        if need_users:
-                            requests.append(_fetch_optional(f"{DB_URL}/users.json"))
-                        if need_presence:
-                            requests.append(_fetch_optional(f"{DB_URL}/presence.json"))
-                        results = await asyncio.gather(*requests)
-                        res = results[0]
-                        result_index = 1
-                        if need_users:
-                            _users = results[result_index]
-                            result_index += 1
-                            if isinstance(_users, dict):
-                                users_map = _users
-                        if need_presence:
-                            _presence = results[result_index]
-                            if isinstance(_presence, dict):
-                                presence_map = _presence
-                        if res.status_code == 401:
-                            if not await check_session():
-                                if session_check_offline:
-                                    last_session_check = time.monotonic() - 25
-                                else:
-                                    active_chat_id = None; show_login("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её."); return
-                        if res.status_code == 200:
-                            try:
-                                data = res.json()
-                            except Exception:
-                                data = None
+                        online_now = bool(network_state["online"])
+                        if online_now and need_resync:
+                            need_resync = False
+                            messages_initialized = False
+                            last_message_key = ""
+                        if online_now:
+                            if await maintenance_kick(): return
+                            if now - last_session_check >= 30:
+                                last_session_check = now
+                                if not await check_session():
+                                    if session_check_offline:
+                                        last_session_check = now - 25
+                                        online_now = False
+                                        need_resync = True
+                                    else:
+                                        active_chat_id = None
+                                        await _force_relogin("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её.")
+                                        return
+                            if online_now and now - last_verified_refresh >= 30:
+                                last_verified_refresh = now
+                                try:
+                                    if await check_update():
+                                        return
+                                except Exception as ex:
+                                    log.debug("poll_messages: check_update: %s", ex)
+                                await load_verified()
+                        if online_now:
+                            need_users = (not users_map and now - last_users_refresh >= 5) or (now - last_users_refresh >= 30)
+                            need_presence = (not presence_map and now - last_presence_refresh >= 5) or (now - last_presence_refresh >= 10)
+                            if need_users:
+                                last_users_refresh = now
+                            if need_presence:
+                                last_presence_refresh = now
                             if not messages_initialized:
-                                loaded_raw = {}
-                                merge_message_records(loaded_raw, data)
-                                last_message_key = newest_message_key(data) or ""
-                                messages_initialized = True
-                                chat_sync["chat_id"] = chat_id
-                                chat_sync["raw"] = loaded_raw
+                                _msg_url = messages_tail_url(db_path, CHAT_INITIAL_MESSAGES_LIMIT)
                             else:
-                                _got = merge_message_records(loaded_raw, data)
-                                _new_key = newest_message_key(data)
-                                if _new_key and _new_key > last_message_key:
-                                    last_message_key = _new_key
-                                _pages = 0
-                                while _got >= CHAT_INCREMENTAL_MESSAGES_LIMIT and _pages < 10:
-                                    _pages += 1
+                                _msg_url = messages_after_url(
+                                    db_path, last_message_key, CHAT_INCREMENTAL_MESSAGES_LIMIT,
+                                )
+                            requests = [asyncio.to_thread(get_req, _msg_url)]
+                            if need_users:
+                                requests.append(_fetch_optional(f"{DB_URL}/users.json"))
+                            if need_presence:
+                                requests.append(_fetch_optional(f"{DB_URL}/presence.json"))
+                            try:
+                                results = await asyncio.gather(*requests)
+                            except requests.RequestException:
+                                _set_network_online(False)
+                                results = None
+                                online_now = False
+                                need_resync = True
+                                await _ensure_cache_loaded()
+                                await _load_cached_users()
+                            if results is not None:
+                                res = results[0]
+                                result_index = 1
+                                if need_users:
+                                    _users = results[result_index]
+                                    result_index += 1
+                                    if isinstance(_users, dict):
+                                        users_map = _users
+                                        store = _ensure_offline_store()
+                                        if store is not None:
+                                            try:
+                                                await asyncio.to_thread(store.save_users, _users)
+                                            except Exception as ex:
+                                                log.debug("poll_messages cache users save: %s", ex)
+                                if need_presence:
+                                    _presence = results[result_index]
+                                    if isinstance(_presence, dict):
+                                        presence_map = _presence
+                                if res.status_code == 401:
+                                    if not await check_session():
+                                        if session_check_offline:
+                                            last_session_check = time.monotonic() - 25
+                                            online_now = False
+                                            need_resync = True
+                                            await _ensure_cache_loaded()
+                                            await _load_cached_users()
+                                        else:
+                                            active_chat_id = None
+                                            await _force_relogin("Сессия устарела! Войдите заново — при следующем запуске попробуем восстановить её.")
+                                            return
+                                if online_now and res.status_code == 200:
+                                    data = None
+                                    parsed = True
                                     try:
-                                        _more_res = await asyncio.to_thread(
-                                            get_req,
-                                            messages_after_url(
-                                                db_path, last_message_key,
-                                                CHAT_INCREMENTAL_MESSAGES_LIMIT,
-                                            ),
-                                        )
-                                    except Exception as ex:
-                                        log.debug("poll_messages: more page: %s", ex)
-                                        break
-                                    if _more_res.status_code != 200:
-                                        break
-                                    try:
-                                        _more_data = _more_res.json()
+                                        data = res.json()
                                     except Exception:
-                                        break
-                                    _got = merge_message_records(loaded_raw, _more_data)
-                                    _new_key = newest_message_key(_more_data)
-                                    if _new_key and _new_key > last_message_key:
-                                        last_message_key = _new_key
-                                    if _got < CHAT_INCREMENTAL_MESSAGES_LIMIT:
-                                        break
+                                        parsed = False
+                                    cache_changed = False
+                                    if parsed and (data is None or (isinstance(data, dict) and "text" not in data)):
+                                        if not messages_initialized:
+                                            await _ensure_cache_loaded()
+                                            merge_remote_snapshot(
+                                                loaded_raw,
+                                                data if isinstance(data, dict) else {},
+                                            )
+                                            last_message_key = newest_message_key(data) or ""
+                                            messages_initialized = True
+                                            chat_sync["chat_id"] = chat_id
+                                            chat_sync["raw"] = loaded_raw
+                                            cache_changed = True
+                                        elif isinstance(data, dict):
+                                            _got = merge_message_records(loaded_raw, data)
+                                            _new_key = newest_message_key(data)
+                                            if _new_key and _new_key > last_message_key:
+                                                last_message_key = _new_key
+                                            if _got > 0:
+                                                cache_changed = True
+                                            _pages = 0
+                                            while _got >= CHAT_INCREMENTAL_MESSAGES_LIMIT and _pages < 10:
+                                                _pages += 1
+                                                try:
+                                                    _more_res = await asyncio.to_thread(
+                                                        get_req,
+                                                        messages_after_url(
+                                                            db_path, last_message_key,
+                                                            CHAT_INCREMENTAL_MESSAGES_LIMIT,
+                                                        ),
+                                                    )
+                                                except Exception as ex:
+                                                    log.debug("poll_messages: more page: %s", ex)
+                                                    break
+                                                if _more_res.status_code != 200:
+                                                    break
+                                                try:
+                                                    _more_data = _more_res.json()
+                                                except Exception:
+                                                    break
+                                                _got = merge_message_records(loaded_raw, _more_data)
+                                                _new_key = newest_message_key(_more_data)
+                                                if _new_key and _new_key > last_message_key:
+                                                    last_message_key = _new_key
+                                                if _got > 0:
+                                                    cache_changed = True
+                                                if _got < CHAT_INCREMENTAL_MESSAGES_LIMIT:
+                                                    break
+                                    if cache_changed:
+                                        await _save_chat_cache()
+                        else:
+                            need_resync = True
+                            await _ensure_cache_loaded()
+                            await _load_cached_users()
                         _now_ms = utc_now_ms()
                         online_map = {
                             uid: is_presence_online(raw, now_ms=_now_ms)
                             for uid, raw in presence_map.items()
                         } if isinstance(presence_map, dict) else {}
-                        valid_msgs = visible_messages_for(parse_messages(loaded_raw), current_uid)
+                        display_raw = dict(loaded_raw)
+                        display_raw.update(_pending_message_records(chat_id))
+                        valid_msgs = visible_messages_for(parse_messages(display_raw), current_uid)
                         messages_sig = tuple(
                             (
                                 m.get('_id'), m.get('uid'), m.get('user'),
@@ -4708,6 +5437,9 @@ def main(page: ft.Page):
                                 online_map.get(m.get('uid'), False),
                                 tuple(sorted((name, tuple(uids)) for name, uids in normalize_reactions(m.get('reactions')).items())),
                                 normalize_reply(m.get('reply_to')),
+                                bool(m.get('_pending')),
+                                str(m.get('_outbox_status') or ''),
+                                str(m.get('_outbox_error') or ''),
                             )
                             for m in valid_msgs
                         )
@@ -4761,7 +5493,7 @@ def main(page: ft.Page):
                                         if index >= len(rendered_ids):
                                             rendered_ids.append(current_ids[index])
                             if chat_list.page: chat_list.update()
-                        if now - last_sidebar_refresh >= 10:
+                        if online_now and now - last_sidebar_refresh >= 10:
                             last_sidebar_refresh = now
                             if generation == poll_generation:
                                 await load_chats_sidebar()
@@ -4792,34 +5524,32 @@ def main(page: ft.Page):
                         voice=voice_to_send, circle=circle_to_send,
                     )
                     if not text_to_send: return
-                    if await maintenance_kick():
-                        return
                     chat_id = active_chat_id
-                    try:
-                        data = {
-                            "user": current_name,
-                            "uid": current_uid,
-                            "text": text_to_send,
-                            "timestamp": utc_now_ms(),
-                        }
-                        if image_to_send:
-                            data["image"] = image_to_send
-                        if sticker_to_send:
-                            data["sticker"] = sticker_to_send
-                        if video_to_send:
-                            data["video"] = dict(video_to_send)
-                        if voice_to_send:
-                            data["voice"] = dict(voice_to_send)
-                        if circle_to_send:
-                            data["circle"] = dict(circle_to_send)
-                        if file_to_send:
-                            data["file"] = dict(file_to_send)
-                        if reply_to_send:
-                            data["reply_to"] = reply_to_send
-                        res = await asyncio.to_thread(post_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json", data)
-                        if res.status_code != 200:
-                            log.warning("Отправка сообщения отклонена: HTTP %s", res.status_code)
-                            page.snack_bar = snack(send_error_message(res.status_code))
+                    if not chat_id: return
+                    data = {
+                        "user": current_name,
+                        "uid": current_uid,
+                        "text": text_to_send,
+                        "timestamp": utc_now_ms(),
+                    }
+                    if image_to_send:
+                        data["image"] = image_to_send
+                    if sticker_to_send:
+                        data["sticker"] = sticker_to_send
+                    if video_to_send:
+                        data["video"] = dict(video_to_send)
+                    if voice_to_send:
+                        data["voice"] = dict(voice_to_send)
+                    if circle_to_send:
+                        data["circle"] = dict(circle_to_send)
+                    if file_to_send:
+                        data["file"] = dict(file_to_send)
+                    if reply_to_send:
+                        data["reply_to"] = reply_to_send
+                    if not network_state["online"]:
+                        queued_item = await enqueue_outbox_message(chat_id, data)
+                        if queued_item is None:
+                            page.snack_bar = snack("Не удалось сохранить сообщение в очередь. Проверьте настройки приложения.")
                             page.snack_bar.open = True
                             page.update()
                             return
@@ -4842,7 +5572,83 @@ def main(page: ft.Page):
                         if pending_circle == circle_to_send:
                             _reset_pending_circle()
                         _refresh_composer_state()
+                        _notify_snack("Нет интернета — сообщение добавлено в очередь")
                         poll_wakeup.set()
+                        page.update()
+                        return
+                    if await maintenance_kick():
+                        return
+                    try:
+                        res = await asyncio.to_thread(post_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json", data)
+                        if res.status_code != 200:
+                            log.warning("Отправка сообщения отклонена: HTTP %s", res.status_code)
+                            page.snack_bar = snack(send_error_message(res.status_code))
+                            page.snack_bar.open = True
+                            page.update()
+                            return
+                        sent_id = ""
+                        try:
+                            _send_result = res.json()
+                            if isinstance(_send_result, dict):
+                                sent_id = str(_send_result.get("name") or "").strip("/")
+                        except Exception:
+                            sent_id = ""
+                        store = _ensure_offline_store()
+                        if store is not None and sent_id:
+                            try:
+                                cached = await asyncio.to_thread(store.load_chat, chat_id)
+                                cached[sent_id] = dict(data)
+                                await asyncio.to_thread(store.save_chat, chat_id, cached)
+                            except Exception as ex:
+                                log.debug("do_send cache: %s", ex)
+                        if (new_message.value or "") == raw_text:
+                            new_message.value = ""
+                        if reply_to_send is not None and reply_target == reply_to_send:
+                            reply_target = None
+                            reply_text.value = ""
+                            reply_bar.visible = False
+                        if pending_image == image_to_send:
+                            _reset_pending_image()
+                        if pending_sticker == sticker_to_send:
+                            _reset_pending_sticker()
+                        if pending_file == file_to_send:
+                            _reset_pending_file()
+                        if pending_video == video_to_send:
+                            _reset_pending_video()
+                        if pending_voice == voice_to_send:
+                            _reset_pending_voice()
+                        if pending_circle == circle_to_send:
+                            _reset_pending_circle()
+                        _refresh_composer_state()
+                        poll_wakeup.set()
+                    except requests.RequestException:
+                        _set_network_online(False)
+                        queued_item = await enqueue_outbox_message(chat_id, data)
+                        if queued_item is not None:
+                            if (new_message.value or "") == raw_text:
+                                new_message.value = ""
+                            if reply_to_send is not None and reply_target == reply_to_send:
+                                reply_target = None
+                                reply_text.value = ""
+                                reply_bar.visible = False
+                            if pending_image == image_to_send:
+                                _reset_pending_image()
+                            if pending_sticker == sticker_to_send:
+                                _reset_pending_sticker()
+                            if pending_file == file_to_send:
+                                _reset_pending_file()
+                            if pending_video == video_to_send:
+                                _reset_pending_video()
+                            if pending_voice == voice_to_send:
+                                _reset_pending_voice()
+                            if pending_circle == circle_to_send:
+                                _reset_pending_circle()
+                            _refresh_composer_state()
+                            _notify_snack("Нет интернета — сообщение добавлено в очередь")
+                            poll_wakeup.set()
+                        else:
+                            page.snack_bar = snack("Не удалось отправить сообщение. Проверьте интернет.")
+                            page.snack_bar.open = True
                     except Exception:
                         log.exception("Не удалось отправить сообщение")
                         page.snack_bar = snack(("Не удалось отправить сообщение. Проверьте интернет."))
@@ -4859,13 +5665,46 @@ def main(page: ft.Page):
                 pending_initial_chat = (active_chat_id or "global", active_chat_title.value or "Общий чат")
                 build_main_layout()
 
-            async def logout(e):
+            async def logout(e, confirmed=False):
                 nonlocal active_chat_id, poll_generation
+                if not confirmed and outbox_state.get("items"):
+                    pending_count = len(outbox_state.get("items") or [])
+                    if pending_count:
+                        _lp = palette(page.theme_mode == ft.ThemeMode.DARK)
+                        def _close_logout_dialog(e2):
+                            logout_confirm_dialog.open = False
+                            page.update()
+                        async def _confirm_logout(e2):
+                            logout_confirm_dialog.open = False
+                            page.update()
+                            await logout(e2, True)
+                        logout_confirm_dialog = cosmic_dialog(
+                            "Выйти из аккаунта?",
+                            ft.Column([
+                                body_text(
+                                    f"В очереди {_plural_messages(pending_count)}. "
+                                    "После выхода неотправленные сообщения, локальные чаты, медиа и очередь будут удалены с устройства.",
+                                    _lp, size=13,
+                                ),
+                            ], tight=True, spacing=8),
+                            _lp,
+                            actions=[
+                                ghost_button("Отмена", _lp, on_click=_close_logout_dialog),
+                                primary_button("Выйти", _lp, on_click=lambda e2: page.run_task(_confirm_logout, e2)),
+                            ],
+                        )
+                        page.overlay.append(logout_confirm_dialog)
+                        logout_confirm_dialog.open = True
+                        page.update()
+                        return
                 poll_generation += 1
                 active_chat_id = None
+                await stop_all_voice_playback()
                 await stop_presence(True)
                 await end_admin_session()
-                await clear_session(); show_login()
+                await _clear_local_offline_data()
+                await clear_session()
+                show_login()
 
             def open_search_dialog(e):
                 p = palette(page.theme_mode == ft.ThemeMode.DARK)
@@ -4907,6 +5746,11 @@ def main(page: ft.Page):
                     MAX_SEARCH_RESULTS = 20
                     query = (search_input.value or "").strip().lower()[:60]; results_list.controls.clear()
                     if not query: results_list.visible = False; page.update(); return
+                    if not network_state["online"]:
+                        results_list.controls.append(body_text("Нет интернета — поиск доступен после подключения сети.", p, size=13, color_key="soft", text_align=ft.TextAlign.CENTER))
+                        results_list.visible = True
+                        page.update()
+                        return
                     try:
                         all_users = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json()
                         if isinstance(all_users, dict):
@@ -5070,6 +5914,7 @@ def main(page: ft.Page):
                             settings_dialog.open = False
                             page.update()
                             await end_admin_session()
+                            await _clear_local_offline_data()
                             await clear_session()
                             show_login("Пароль обновлён. Войдите заново.")
                             return
@@ -5369,12 +6214,23 @@ def main(page: ft.Page):
                 chat_id = active_chat_id
                 clear_dialog.open = False
                 if not chat_id or chat_id == "global": return
+                if not network_state["online"]:
+                    page.snack_bar = snack("Нет интернета — очистка истории доступна после подключения сети.")
+                    page.snack_bar.open = True
+                    page.update()
+                    return
                 try:
                     await asyncio.to_thread(delete_req, f"{messages_path(DB_URL, chat_id, current_uid)}.json")
                     chat_list.controls.clear()
                     _sync_raw = chat_sync.get("raw")
                     if chat_sync.get("chat_id") == chat_id and isinstance(_sync_raw, dict):
                         _sync_raw.clear()
+                    store = _ensure_offline_store()
+                    if store is not None:
+                        try:
+                            await asyncio.to_thread(store.save_chat, chat_id, {})
+                        except Exception as ex:
+                            log.debug("clear history cache: %s", ex)
                 except Exception:
                     log.exception("Не удалось очистить историю")
                     page.snack_bar = snack(("Не удалось очистить историю. Проверьте интернет.")); page.snack_bar.open = True
@@ -5416,8 +6272,25 @@ def main(page: ft.Page):
             async def show_chat_info(e):
                 p = palette(page.theme_mode == ft.ThemeMode.DARK)
                 title = active_chat_title.value or "Чат"
-                try: users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
-                except Exception: users_map = {}
+                users_map = {}
+                if network_state["online"]:
+                    try:
+                        users_map = (await asyncio.to_thread(get_req, f"{DB_URL}/users.json")).json() or {}
+                        store = _ensure_offline_store()
+                        if store is not None and isinstance(users_map, dict):
+                            await asyncio.to_thread(store.save_users, users_map)
+                    except Exception:
+                        users_map = {}
+                if not users_map:
+                    store = _ensure_offline_store()
+                    if store is not None:
+                        try:
+                            meta = await asyncio.to_thread(store.load_meta)
+                            cached_users = meta.get("users") if isinstance(meta, dict) else {}
+                            if isinstance(cached_users, dict):
+                                users_map = cached_users
+                        except Exception:
+                            users_map = {}
                 if active_chat_id == "global":
                     participants = list(users_map.items())
                 else:
@@ -5544,7 +6417,23 @@ def main(page: ft.Page):
                     poll_wakeup.set()
             page.on_resize = _on_page_resize
 
-            page.add(ft.SafeArea(ft.Row([sidebar_container, chat_area], expand=True), expand=True))
+            _main_banner = _make_offline_banner(p)
+            page.add(
+                ft.SafeArea(
+                    ft.Column(
+                        [
+                            _main_banner,
+                            ft.Container(
+                                content=ft.Row([sidebar_container, chat_area], expand=True),
+                                expand=True,
+                            ),
+                        ],
+                        spacing=0,
+                        expand=True,
+                    ),
+                    expand=True,
+                )
+            )
             page.update()
             page.on_connect = lambda e: page.run_task(presence_connect)
             page.on_disconnect = lambda e: page.run_task(presence_disconnect)
@@ -5559,17 +6448,58 @@ def main(page: ft.Page):
         except Exception as ex:
             print(f"CRITICAL ERROR in build_main_layout: {ex}")
 
+    async def _open_offline_cached_session(session):
+        nonlocal user_info, current_email, current_uid, current_name
+        current_email = session["email"]
+        current_uid = session["uid"]
+        current_name = session["name"]
+        refresh_token = session["token"]
+        if isinstance(user_info, dict) and user_info.get("refreshToken"):
+            refresh_token = user_info["refreshToken"]
+        user_info = {"idToken": "", "refreshToken": refresh_token}
+        _set_network_online(False)
+        verified_uids.clear()
+        store = _ensure_offline_store()
+        if store is not None:
+            try:
+                meta = await asyncio.to_thread(store.load_meta)
+                verified_uids.update(meta.get("verified") or [])
+            except Exception as ex:
+                log.debug("offline meta: %s", ex)
+        await _load_outbox_state()
+        build_main_layout()
+
     async def init_app():
         nonlocal user_info, current_email, current_uid, current_name, admin_uid
         _session_loop["loop"] = asyncio.get_running_loop()
-        if await db_version_is_stale():
-            await show_version_expired()
-            return
+        native_offline = offline_enabled()
+        if native_offline:
+            online_now = await asyncio.to_thread(_network_probe_sync, 3.0)
+            _set_network_online(bool(online_now))
+        if network_state["online"]:
+            if await db_version_is_stale():
+                await show_version_expired()
+                return
         session = parse_session_payload(await load_session())
         if session:
+            if native_offline and not network_state["online"]:
+                await _open_offline_cached_session(session)
+                return
             try:
                 res = await asyncio.to_thread(post_req, f"https://securetoken.googleapis.com/v1/token?key={API_KEY}", {"grant_type": "refresh_token", "refresh_token": session["token"]})
-                if res.status_code == 200:
+            except requests.RequestException:
+                if native_offline:
+                    await _open_offline_cached_session(session)
+                    return
+                reset_auth_state()
+                show_login()
+                return
+            except Exception:
+                reset_auth_state()
+                show_login()
+                return
+            if res.status_code == 200:
+                try:
                     _nd = res.json()
                     _id_token = _nd.get("id_token")
                     if not isinstance(_id_token, str) or not _id_token:
@@ -5580,18 +6510,48 @@ def main(page: ft.Page):
                     await load_admin_uid()
                     if await maintenance_enabled() and not is_admin_account():
                         reset_auth_state()
-                        show_maintenance(); return
-                    if not (await get_email_verified() or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
-                        show_verify_screen(); return
-                    build_main_layout(); return
-            except Exception:
+                        show_maintenance()
+                        return
+                    try:
+                        verified_ok = await get_email_verified()
+                    except Exception:
+                        if native_offline:
+                            await _open_offline_cached_session(session)
+                            return
+                        raise
+                    if not (verified_ok or await is_admin_approved() or (admin_uid and current_uid == admin_uid)):
+                        show_verify_screen()
+                        return
+                    await _load_outbox_state()
+                    build_main_layout()
+                    if outbox_state.get("items"):
+                        page.run_task(flush_outbox)
+                    return
+                except Exception as ex:
+                    if native_offline:
+                        log.debug("init_app: переход в офлайн-сессию: %s", ex)
+                        await _open_offline_cached_session(session)
+                        return
+                    reset_auth_state()
+                    show_login()
+                    return
+            if res.status_code == 429 or res.status_code >= 500:
+                if native_offline:
+                    log.debug("init_app: сервер временно недоступен (%s)", res.status_code)
+                    await _open_offline_cached_session(session)
+                    return
                 reset_auth_state()
-                show_login(); return
-        if await maintenance_enabled():
-            show_maintenance(); return
+                show_login()
+                return
+            await _force_relogin()
+            return
+        if network_state["online"] and await maintenance_enabled():
+            show_maintenance()
+            return
         show_login()
 
     page.run_task(init_app)
+    page.run_task(network_watch)
 
 if __name__ == "__main__":
     ft.run(main)

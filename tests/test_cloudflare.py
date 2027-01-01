@@ -121,7 +121,7 @@ def test_cloudflare_postprocess_adds_media_bridge_landing_and_release_data(tmp_p
 
     releases = json.loads((web / "site" / "releases.json").read_text(encoding="utf-8"))
     assert releases == payload
-    assert releases["version"] == "beta-0.7.5"
+    assert releases["version"] == "beta-0.8.0"
     assert releases["tag"] == "v174"
     assert releases["downloads"]["android"]["sha256"] == "b" * 64
 
